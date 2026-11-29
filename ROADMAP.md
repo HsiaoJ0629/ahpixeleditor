@@ -206,36 +206,36 @@ inspect a sprite with no editor open.
 ## Phase 3 — Editor (`packages/editor`, Angular + `<canvas>`)
 
 ### 3.1 Connection and rendering
-- [ ] Opened from `http://localhost:7777` (served by the server); connect to `ws://localhost:7777`;
+- [x] Opened from `http://localhost:7777` (served by the server); connect to `ws://localhost:7777`;
   load the snapshot; reconnect if dropped
-- [ ] Show the sprite at zoom ×16 with a pixel grid; checkerboard for transparency
-- [ ] Re-render from `core.render` after every change
-- [ ] The editor's copy changes only from server messages (no optimistic apply); a version gap triggers reconnect
+- [x] Show the sprite at zoom ×16 with a pixel grid; checkerboard for transparency
+- [x] Re-render from `core.render` after every change
+- [x] The editor's copy changes only from server messages (no optimistic apply); a version gap triggers reconnect
 
 ### 3.2 Watching the AI
-- [ ] Play AI transactions pixel by pixel, about 10 ms per pixel
-- [ ] Cap each transaction at 1–2 s of playback, then draw the rest at once
-- [ ] Queue transactions that arrive while one is still playing
-- [ ] "Skip animation" button
+- [x] Play AI transactions pixel by pixel, about 10 ms per pixel
+- [x] Cap each transaction at 1–2 s of playback, then draw the rest at once
+- [x] Queue transactions that arrive while one is still playing
+- [x] "Skip animation" button
 
 ### 3.3 User tools
-- [ ] Pencil, eraser (index 0), fill, colour picker
-- [ ] One stroke (mouse down → up) = one user transaction; shown as a preview overlay until the server echoes it back
-- [ ] Palette editor: click a slot to pick it, edit its colour → `SetPaletteColor`
+- [x] Pencil, eraser (index 0), fill, colour picker
+- [x] One stroke (mouse down → up) = one user transaction; shown as a preview overlay until the server echoes it back
+- [x] Palette editor: click a slot to pick it, edit its colour → `SetPaletteColor`
   (every pixel using that slot recolours)
 
 ### 3.4 Panels
-- [ ] Layers: list, add, select, toggle visible, toggle locked
-- [ ] Frames: basic timeline, add, select
-- [ ] History: each transaction's label and author (AI / user), newest on top
+- [x] Layers: list, add, select, toggle visible, toggle locked
+- [x] Frames: basic timeline, add, select
+- [x] History: each transaction's label and author (AI / user), newest on top
 
 ### 3.5 Undo
-- [ ] Undo / redo buttons and Ctrl+Z / Ctrl+Y
-- [ ] "Revert last AI step" — sends `revert.lastAi`; the server builds and applies the inverse (decision 2)
+- [x] Undo / redo buttons and Ctrl+Z / Ctrl+Y
+- [x] "Revert last AI step" — sends `revert.lastAi`; the server builds and applies the inverse (decision 2)
 
 ### 3.6 Tests
-- [ ] Unit tests for tool → command mapping (pencil stroke gives the right `SetPixels`)
-- [ ] Manual check list: draw, undo, recolour, hide layer, reconnect
+- [x] Unit tests for tool → command mapping (pencil stroke gives the right `SetPixels`)
+- [x] Manual check list: draw, undo, recolour, hide layer, reconnect
 
 **Done when:** M3 reached.
 

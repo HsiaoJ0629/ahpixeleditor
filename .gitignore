@@ -11,3 +11,4 @@ packages/*/src/**/*.d.ts
 CLAUDE.md
 draft-plan.md
 .claude/
+.angular/

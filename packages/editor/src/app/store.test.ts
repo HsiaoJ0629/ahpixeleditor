@@ -1,0 +1,95 @@
+import { createSprite, getCel, History, stateOf, type ServerMsg, type Transaction } from '@ah-pixel-editor/core';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Store } from './store';
+
+class FakeWs {
+  static OPEN = 1;
+  static last: FakeWs;
+  readyState = 1;
+  sent: unknown[] = [];
+  closed = false;
+  onopen?: () => void;
+  onmessage?: (e: { data: string }) => void;
+  onclose?: () => void;
+  constructor() { FakeWs.last = this; }
+  send(d: string) { this.sent.push(JSON.parse(d)); }
+  close() { this.closed = true; }
+  recv(msg: ServerMsg) { this.onmessage!({ data: JSON.stringify(msg) }); }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('WebSocket', FakeWs);
+  vi.stubGlobal('location', { protocol: 'http:', host: 'localhost:7777' });
+  vi.stubGlobal('requestAnimationFrame', (fn: (t: number) => void) => setTimeout(() => fn(performance.now()), 16));
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+function setup() {
+  const h = new History(createSprite(8, 8));
+  const store = new Store();
+  const applied: number[] = [];
+  store.onApplied = (tx) => applied.push(tx.id);
+  store.connect();
+  const ws = FakeWs.last;
+  ws.recv({ type: 'snapshot', state: stateOf(1, h) });
+  const px = (x: number, y: number) => getCel(store.sprite!, 'L1', 0).image.pixels[y * 8 + x];
+  return { store, ws, applied, px };
+}
+const rect = (id: number, index: number): Transaction => ({
+  id, label: 'r', author: 'ai',
+  cmds: [{ type: 'rect', layerId: 'L1', frame: 0, x: 0, y: 0, w: 8, h: 8, index, filled: true }],
+});
+
+test('AI transactions play in order, pixel by pixel, within the cap', async () => {
+  const { store, ws, applied, px } = setup();
+  ws.recv({ type: 'tx.applied', version: 2, tx: rect(1, 3) });
+  ws.recv({ type: 'tx.applied', version: 3, tx: rect(2, 4) });
+  expect(store.playing()).toBe(true);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(px(0, 0)).toBe(3);   // first pixels shown
+  expect(px(7, 7)).toBe(0);   // not finished yet
+  expect(applied).toEqual([]);
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(applied).toEqual([1, 2]);
+  expect(px(7, 7)).toBe(4);
+  expect(store.playing()).toBe(false);
+  expect(store.history().map((h) => h.id)).toEqual([1, 2]);
+});
+
+test('skip draws everything queued at once', async () => {
+  const { store, ws, applied, px } = setup();
+  ws.recv({ type: 'tx.applied', version: 2, tx: rect(1, 3) });
+  store.skipAnimation();
+  await vi.advanceTimersByTimeAsync(20);
+  expect(applied).toEqual([1]);
+  expect(px(7, 7)).toBe(3);
+});
+
+test('a new state during playback cancels it and replaces the sprite', async () => {
+  const { store, ws, applied, px } = setup();
+  ws.recv({ type: 'tx.applied', version: 2, tx: rect(1, 3) });
+  await vi.advanceTimersByTimeAsync(50);
+  const fresh = new History(createSprite(8, 8));
+  ws.recv({ type: 'tx.undone', txId: 1, state: stateOf(3, fresh) });
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(px(0, 0)).toBe(0);
+  expect(applied).toEqual([]);
+  expect(store.playing()).toBe(false);
+});
+
+test('a version gap drops the connection to resync', () => {
+  const { ws } = setup();
+  ws.recv({ type: 'tx.applied', version: 5, tx: rect(1, 3) });
+  expect(ws.closed).toBe(true);
+});
+
+test('user transactions apply at once; errors are shown', async () => {
+  const { store, ws, applied, px } = setup();
+  ws.recv({ type: 'tx.applied', version: 2, tx: { ...rect(1, 6), author: 'user' } });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(applied).toEqual([1]);
+  expect(px(7, 7)).toBe(6);
+  ws.recv({ type: 'error', message: 'layer L1 is locked' });
+  expect(store.error()).toBe('layer L1 is locked');
+});

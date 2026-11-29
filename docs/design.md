@@ -307,3 +307,23 @@ type ClientMsg =
    cels with no offset, flat layers with `visible`/`locked`, 0-based numbers everywhere.
 10. **Editor copy is never optimistic:** it changes only from server messages; undo/redo arrive as
     full state; out-of-order `version` triggers a reconnect.
+11. **TypeScript 6.0 repo-wide:** Angular 22's compiler supports only TypeScript `>=6.0 <6.1`, so the
+    whole workspace pins `typescript ~6.0` (one compiler, no hoisting clashes). Revisit when Angular
+    supports 7.
+
+## 7. Editor (`packages/editor`)
+
+- Angular 22, standalone, zoneless, signals; one `App` component that owns a plain `Store` class (no DI, so vitest can test it without Angular decorators). Pure logic
+  (stroke → command, playback timing, zoom) lives in `logic.ts` so vitest tests it without Angular.
+- `ng build` writes `dist/index.html` directly (no `browser/` subfolder), which the server serves.
+- Playback: `tx.applied` goes into a queue. AI drawing commands are revealed pixel by pixel from
+  `resolvePixels` (exactly what `executeCmd` writes) at ~10 ms/pixel, at least one pixel per
+  animation frame, and the rest at once after 1.5 s per transaction. User and non-drawing commands
+  apply at once. A state replacement (snapshot/undo/redo) cancels playback; its state already
+  contains everything queued. If replaying a command throws, the editor drops the connection to
+  resync.
+- Strokes: pointer moves are joined with `line` so fast moves leave no gaps; one stroke = one
+  `setPixels` with each pixel once. The stroke shows as a preview overlay until the server echoes it
+  (or an `error` clears it). `lock`/`unlock` wrap pencil/eraser strokes only.
+- The editor's selected layer/frame is its own, separate from the AI's current layer/frame. Picker
+  reads the selected layer's cel. Zoom ×16, smaller so the canvas stays ≤ 1024 px.

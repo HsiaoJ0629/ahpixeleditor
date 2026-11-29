@@ -1,0 +1,75 @@
+<header>
+  <strong>ah-pixel-editor</strong>
+  <span class="dim">{{ size() }}</span>
+  <span class="status" aria-live="polite" [class.on]="store.connected()">{{ store.connected() ? 'connected' : 'reconnecting…' }}</span>
+  <span class="spacer"></span>
+  <button (click)="store.send({ type: 'undo' })" [disabled]="!store.history().length" title="Ctrl+Z">Undo</button>
+  <button (click)="store.send({ type: 'redo' })" [disabled]="!store.canRedo()" title="Ctrl+Y">Redo</button>
+  <button (click)="store.send({ type: 'revert.lastAi' })" [disabled]="!hasAi()" title="Undo only the AI's last pixels, keeping your edits">Revert last AI step</button>
+  <button (click)="store.skipAnimation()" [disabled]="!store.playing()">Skip animation</button>
+</header>
+
+@if (store.error(); as err) {
+  <div class="error" role="alert">{{ err }} <button (click)="store.error.set(null)" aria-label="Dismiss">×</button></div>
+}
+
+<main>
+  <nav class="tools" aria-label="Tools">
+    @for (t of tools; track t.id) {
+      <button [class.active]="tool() === t.id" [attr.aria-pressed]="tool() === t.id" (click)="tool.set(t.id)" [title]="t.label + ' (' + t.key + ')'">{{ t.label }}</button>
+    }
+  </nav>
+
+  <section class="stage">
+    <canvas #canvas aria-label="Sprite canvas"
+      (pointerdown)="down($event)" (pointermove)="move($event)"
+      (pointerup)="up()" (pointercancel)="up()"
+      [class.locked]="layer()?.locked"></canvas>
+  </section>
+
+  <aside>
+    <h2>Palette</h2>
+    <div class="palette">
+      @for (c of palette(); track $index) {
+        <button class="swatch" [class.active]="colorIndex() === $index" [class.transparent]="$index === 0"
+          [style.background]="$index === 0 ? null : c" (click)="colorIndex.set($index)"
+          [title]="$index === 0 ? '0: transparent' : $index + ': ' + c" [attr.aria-pressed]="colorIndex() === $index"
+          [attr.aria-label]="$index === 0 ? 'Colour 0, transparent' : 'Colour ' + $index + ', ' + c"></button>
+      }
+    </div>
+    @if (colorIndex() > 0) {
+      <label class="row">Slot {{ colorIndex() }}
+        <input type="color" [value]="palette()[colorIndex()]" (change)="editColor(colorIndex(), $any($event.target).value)">
+      </label>
+    } @else {
+      <p class="dim">Slot 0 is always transparent.</p>
+    }
+
+    <h2>Layers <button class="small" (click)="addLayer()">+ Add</button></h2>
+    <ul class="list">
+      @for (l of layers(); track l.id) {
+        <li [class.active]="layer()?.id === l.id">
+          <button class="small" (click)="toggle(l.id, 'visible', !l.visible)" [attr.aria-pressed]="l.visible" [attr.aria-label]="'Visible: ' + l.name">{{ l.visible ? '👁' : '–' }}</button>
+          <button class="small" (click)="toggle(l.id, 'locked', !l.locked)" [attr.aria-pressed]="l.locked" [attr.aria-label]="'Locked: ' + l.name">{{ l.locked ? '🔒' : '🔓' }}</button>
+          <button class="layer-name" (click)="layerSel.set(l.id)" [attr.aria-pressed]="layer()?.id === l.id">{{ l.name }}</button>
+        </li>
+      }
+    </ul>
+
+    <h2>Frames <button class="small" (click)="addFrame()">+ Add</button></h2>
+    <div class="frames">
+      @for (f of frames(); track f) {
+        <button [class.active]="frame() === f" (click)="frameSel.set(f)">{{ f }}</button>
+      }
+    </div>
+
+    <h2>History</h2>
+    <ol class="list history">
+      @for (h of historyNewestFirst(); track h.id) {
+        <li><span class="tag" [class.ai]="h.author === 'ai'">{{ h.author === 'ai' ? 'AI' : 'You' }}</span> {{ h.label }}</li>
+      } @empty {
+        <li class="dim">Nothing yet</li>
+      }
+    </ol>
+  </aside>
+</main>
