@@ -10,7 +10,7 @@ None. No code in this repository is copied or adapted from another project, incl
 | Asset | Source | Licence |
 |-------|--------|---------|
 | `docs/screenshot.png` | Made for this project (screenshot of the editor) | MIT, same as the project |
-| `docs/example-ninja.png` | Left half: reference image supplied by the project author. Right half: sprite drawn with this project from that reference | MIT, same as the project |
+| `docs/example-ninja.png` | Left half: reference image the project author generated with Google Gemini. Right half: sprite drawn with this project from that reference | MIT, same as the project |
 | Default 16-colour palette (`packages/core/src/model.ts`) | Chosen for this project | MIT, same as the project |
 
 No third-party icons, fonts or images are bundled.
