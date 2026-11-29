@@ -189,7 +189,7 @@ Common rules
   the lock, such tools wait up to 5 s, then return `"busy"` (decision 3). Read-only tools never wait.
 - Deliberate exceptions to the ground rules (ROADMAP.md) "nothing changes the document except commands" and
   "one tool call = one transaction":
-  - `create_sprite` replaces the whole document and clears history outside any command. A new
+  - `create_sprite` (and `load`) replaces the whole document and clears history outside any command. A new
     document is not an edit of the old one; making it undoable would mean keeping the old sprite and
     its history inside a command, for a feature nobody asked for. Editors broadcast a new snapshot.
   - `undo` is a tool call that adds no transaction: it moves the existing history back one step.
@@ -218,6 +218,8 @@ Common rules
 | `render_preview(scale?)` | no | (none; `Sprite:saveCopyAs` is the nearest) | Current frame, all visible layers, PNG via pngjs, MCP image content. Default scale 8, max so the PNG stays ≤ 1024 px per side. |
 | `undo()` | yes | `app.undo()` | Undoes the newest entry, even if the user made it (decision 1). |
 | `export_png(path, scale?)` | no | `Sprite:saveCopyAs(filename)` | Current frame; writes to disk. |
+| `save(path)` | no | `Sprite:saveAs(filename)` | Whole document as JSON (decision 5). |
+| `load(path)` | yes, resets | `app.open(filename)` | Like `create_sprite`: replaces the sprite, clears history (decision 5). |
 
 Not mirrored (on purpose): brushes, inks, selections, tags, slices, tilesets, `app.transaction`
 (every tool call already is one), `redo` (not asked for; the user has redo in the editor).
@@ -257,7 +259,8 @@ type ClientMsg =
   | { type: 'undo' } | { type: 'redo' }
   | { type: 'revert.lastAi' }
   | { type: 'lock' } | { type: 'unlock' }
-  | { type: 'select'; rect: Rect | null };                  // null clears; the server clamps it to the sprite
+  | { type: 'select'; rect: Rect | null }                   // null clears; the server clamps it to the sprite
+  | { type: 'load'; text: string };                         // a save file; the server checks it, then resets like create_sprite
 ```
 
 - Messages that change the document carry a version (`tx.applied.version`, or `state.version` in
@@ -297,8 +300,15 @@ type ClientMsg =
    lock, then return `"busy"`. Read-only tools don't wait.
 4. **Animation cap:** each AI transaction plays for at most 1–2 s (~10 ms per pixel); the rest is
    drawn at once. Queued transactions play in order; "Skip animation" draws everything now.
-5. **Server lifetime:** the document lives only in server memory and is lost when the MCP session
-   ends. Save/load stays in Later.
+5. **Server lifetime and save files:** the document lives in server memory; save/load keeps it.
+   File: JSON `{format:'ahpixeleditor', version:1, sprite}` with `sprite` in the `SpriteJson` shape
+   (§5); undo history, current layer/frame and the AI area are not saved. `deserializeSprite` checks
+   everything (sizes, ids, one cel per layer × frame, pixel count, indices inside the palette) and
+   throws rather than return a broken sprite; a newer `version` is refused. Load is a reset like
+   `create_sprite` (not undoable, clears history and the AI area, broadcasts a snapshot), and new
+   layer ids continue after the highest loaded `Ln`. MCP: `save(path)` / `load(path)`, `.json` paths.
+   Editor: Save downloads its copy (disabled during playback, when the copy may lag); Open sends the
+   file text as `{type:'load', text}` and the server checks and applies it.
 6. **Editor hosting:** the server serves the built editor over HTTP on port 7777.
 7. **One session only:** if port 7777 is taken, the server exits at startup with a message saying
    another session is already running.

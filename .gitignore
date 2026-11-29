@@ -10,6 +10,7 @@ packages/*/src/**/*.d.ts
 # Local working notes and agent setup (not published)
 CLAUDE.md
 ROADMAP.md
+archive/
 draft-plan.md
 .claude/
 .angular/

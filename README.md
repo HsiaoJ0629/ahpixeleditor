@@ -17,6 +17,7 @@ contains none of its code.
 - One shared undo history for you and the AI. Each AI tool call is one undo step.
 - "Revert last AI step" removes the AI's last change but keeps your edits on top of it.
 - While you draw a stroke, AI calls wait (up to 5 s) so the two never collide.
+- Save and Open the document as a `.json` file, from the editor or through the `save` / `load` tools.
 - Select an area (`M`) to limit the AI to it: its drawing only changes pixels inside the selection,
   and palette changes are refused until you clear it (`Esc`).
 
@@ -82,7 +83,8 @@ Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `M` select AI ar
 `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo (`Cmd` on macOS).
 
 Only one session can run at a time (it uses port 7777). The document lives in the server's memory
-and is lost when the Claude session ends; use `export_png` to keep a result.
+and is lost when the Claude session ends; use **Save** (or the `save` tool) to keep it, and
+`export_png` for an image.
 
 ## Examples
 
@@ -121,6 +123,7 @@ The image-to-grid step is not built in yet; an import tool is planned.
 | `render_preview(scale?)` | PNG preview of the current frame |
 | `undo()` | Undo the newest step |
 | `export_png(path, scale?)` | Save the current frame as a PNG |
+| `save(path)` / `load(path)` | Save the document to a `.json` file / open one (load replaces the sprite and clears history) |
 
 The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the
 current layer and frame. Palette index 0 is always transparent. Coordinates, frames and indices

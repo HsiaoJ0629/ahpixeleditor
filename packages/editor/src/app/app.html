@@ -3,6 +3,9 @@
   <span class="dim">{{ size() }}</span>
   <span class="status" aria-live="polite" [class.on]="store.connected()">{{ store.connected() ? 'connected' : 'reconnecting…' }}</span>
   <span class="spacer"></span>
+  <button (click)="save()" [disabled]="!size() || store.playing()" title="Download the document as a .json file">Save</button>
+  <button (click)="fileInput.click()" title="Open a .json file (replaces the sprite and clears history)">Open</button>
+  <input #fileInput type="file" accept=".json,application/json" hidden (change)="open(fileInput)">
   <button (click)="store.send({ type: 'undo' })" [disabled]="!store.history().length" title="Ctrl+Z">Undo</button>
   <button (click)="store.send({ type: 'redo' })" [disabled]="!store.canRedo()" title="Ctrl+Y">Redo</button>
   <button (click)="store.send({ type: 'revert.lastAi' })" [disabled]="!hasAi()" title="Undo only the AI's last pixels, keeping your edits">Revert last AI step</button>

@@ -1,5 +1,5 @@
-import { writeFile } from 'node:fs/promises';
-import { getCel, isDrawCmd, type Cmd, type Entry } from '@ahpixeleditor/core';
+import { readFile, writeFile } from 'node:fs/promises';
+import { deserializeSprite, getCel, isDrawCmd, serializeSprite, type Cmd, type Entry } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { clampScale, encodePng } from './png.js';
@@ -24,7 +24,7 @@ const changedPixels = (e: Entry) =>
   e.undo.reduce((n, u) => n + (u.kind === 'pixels' ? u.changes.length : 0), 0);
 
 export function createMcpServer(session: Session): McpServer {
-  const server = new McpServer({ name: 'ahpixeleditor', version: '0.1.3' });
+  const server = new McpServer({ name: 'ahpixeleditor', version: '0.2.0' });
 
   const resolveTarget = (layer?: string, frame?: number) => {
     const l = layer === undefined ? session.currentLayer() : session.findLayer(layer);
@@ -195,6 +195,32 @@ export function createMcpServer(session: Session): McpServer {
     const s = clampScale(session.sprite, scale);
     await writeFile(path, encodePng(session.sprite, session.currentFrame(), s));
     return text(`ok: wrote ${path} at scale ${s}`);
+  });
+
+  const jsonPath = z.string().regex(/\.json$/i, 'path must end in .json');
+
+  server.registerTool('save', {
+    description: 'Save the whole document (palette, layers, frames, pixels; not the undo history) to a .json file. An existing file is overwritten.',
+    inputSchema: { path: jsonPath },
+  }, async ({ path }) => {
+    // Never overwrite a .json that is not ours (package.json, tsconfig.json, ...).
+    const old = await readFile(path, 'utf8').catch(() => null);
+    if (old !== null && !/^\s*\{\s*"format"\s*:\s*"ahpixeleditor"/.test(old)) {
+      return { ...text(`${path} exists and is not an ahpixeleditor save file; pick another path`), isError: true };
+    }
+    await writeFile(path, serializeSprite(session.sprite));
+    return text(`ok: saved to ${path}`);
+  });
+
+  server.registerTool('load', {
+    description: 'Open a .json file written by save. Replaces the current sprite and clears history and the user selection (cannot be undone).',
+    inputSchema: { path: jsonPath },
+  }, async ({ path }) => {
+    const sprite = deserializeSprite(await readFile(path, 'utf8')); // checked before waiting, so a bad file changes nothing
+    try { await session.waitForLock(); } catch { return { ...text('busy'), isError: true }; }
+    session.replace(sprite);
+    const s = session.sprite;
+    return text(`ok: loaded ${path} (${s.width}x${s.height}, ${s.layers.length} layers, ${s.frames.length} frames)`);
   });
 
   return server;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  createSprite, executeCmd, getCel, History, render, resolvePixels, revertOf, undoCmd,
+  createSprite, deserializeSprite, executeCmd, getCel, History, render, resolvePixels, revertOf, serializeSprite, undoCmd,
   type Cmd, type Sprite, type Transaction,
 } from './index.js';
 
@@ -314,5 +314,41 @@ describe('clip (the user selection for AI calls)', () => {
     expect(grid(s)).toEqual(['0110', '2110', '2200']); // 0-region continues right and up, but the clip walls it in
     expect(resolvePixels(s, { type: 'fill', layerId: L, frame: 0, x: 3, y: 2, index: 3, clip })).toEqual([]); // start outside
     expect(() => executeCmd(s, { type: 'setPixels', layerId: L, frame: 0, points: [], clip: { x: 0, y: 0, w: 0, h: 1 } })).toThrow(/clip w/);
+  });
+});
+
+describe('save file', () => {
+  const sample = () => {
+    const s = createSprite(3, 2, ['#000000', '#ff0000', '#00ff00']);
+    for (const c of [
+      { type: 'addLayer', id: 'L2', name: 'top' },
+      { type: 'addFrame', duration: 250, copy: false },
+      { type: 'setPixels', layerId: L, frame: 0, points: [{ x: 0, y: 0, index: 1 }] },
+      { type: 'setPixels', layerId: 'L2', frame: 1, points: [{ x: 2, y: 1, index: 2 }] },
+      { type: 'setLayerProps', layerId: L, visible: false, locked: true },
+    ] as Cmd[]) executeCmd(s, c);
+    return s;
+  };
+
+  test('round trip keeps layers, frames, flags, palette and pixels', () => {
+    const s = sample();
+    expect(snapshot(deserializeSprite(serializeSprite(s)))).toBe(snapshot(s));
+  });
+
+  test('bad files are rejected with a clear error', () => {
+    const good = JSON.parse(serializeSprite(sample()));
+    const variant = (f: (d: any) => void) => { const d = structuredClone(good); f(d); return JSON.stringify(d); };
+    const cases: [string, RegExp][] = [
+      [serializeSprite(sample()).slice(0, 40), /invalid JSON/],
+      [variant((d) => { d.format = 'other'; }), /format/],
+      [variant((d) => { d.version = 2; }), /newer/],
+      [variant((d) => { d.sprite.cels[0].pixels = btoa(String.fromCharCode(9, 0, 0, 0, 0, 0)); }), /palette index 9/],
+      [variant((d) => { d.sprite.cels[0].pixels = btoa('  '); }), /expected 6 pixels/],
+      [variant((d) => { d.sprite.cels.pop(); }), /one cel per layer/],
+      [variant((d) => { d.sprite.layers[1].id = 'L1'; }), /unique/],
+      [variant((d) => { d.sprite.layers = Array.from({ length: 257 }, (_, i) => ({ id: `x${i}`, name: '', visible: true, locked: false })); }), /1\.\.256 layers/],
+      [variant((d) => { d.sprite.frames = Array.from({ length: 1025 }, () => ({ duration: 1 })); }), /1\.\.1024 frames/],
+    ];
+    for (const [text, err] of cases) expect(() => deserializeSprite(text), String(err)).toThrow(err);
   });
 });

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import type { ClientMsg, Cmd, ServerMsg } from '@ahpixeleditor/core';
+import { deserializeSprite, type ClientMsg, type Cmd, type ServerMsg } from '@ahpixeleditor/core';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Session } from './session.js';
 
@@ -102,6 +102,10 @@ export function startWeb(session: Session, { port, host = '127.0.0.1', editorDir
       case 'lock': if (!session.lock(ws)) send(ws, { type: 'lock.denied' }); break;
       case 'unlock': session.unlock(ws); break;
       case 'select': session.setSelection(msg.rect ?? null); break;
+      case 'load':
+        if (typeof msg.text !== 'string') throw new Error('load needs the file text');
+        session.replace(deserializeSprite(msg.text));
+        break;
       default: throw new Error(`unknown message type ${JSON.stringify((msg as { type?: unknown })?.type)}`);
     }
   }

@@ -51,19 +51,30 @@ export class Session {
 
   // ---- document reset (deliberate exception: not a command, not undoable)
   createSprite(width: number, height: number, palette?: Hex[]): void {
-    this.reset(createSprite(width, height, palette));
+    this.replace(createSprite(width, height, palette));
+  }
+  /** Same exception as createSprite: a loaded file replaces the document and starts a fresh history. */
+  replace(sprite: Sprite): void {
+    this.reset(sprite);
     this.version++;
     this.emit({ type: 'snapshot', state: this.state() });
   }
   private reset(sprite: Sprite): void {
-    this.history = new History(sprite);
-    this.layerSeq = 1;
+    // Continue after the highest Ln id, so new layers never reuse a loaded one (huge ids are skipped by newLayerId).
+    let seq = 1;
+    for (const l of sprite.layers) seq = Math.max(seq, Number(/^L(\d{1,9})$/.exec(l.id)?.[1] ?? 0));
+    this.history = new History(sprite); // nothing above can throw after this, so a reset is all or nothing
+    this.layerSeq = seq;
     this.curLayerId = sprite.layers[0].id;
     this.curFrame = 0;
     this.selection = null; // the size may have changed
   }
 
-  newLayerId(): string { return `L${++this.layerSeq}`; }
+  newLayerId(): string {
+    let id: string;
+    do id = `L${++this.layerSeq}`; while (this.sprite.layers.some((l) => l.id === id));
+    return id;
+  }
 
   // ---- AI current layer / frame
   findLayer(ref: string): Layer {

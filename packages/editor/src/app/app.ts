@@ -1,5 +1,5 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, viewChild } from '@angular/core';
-import { getCel, render, type Cmd, type PixelPoint, type Point, type Rect } from '@ahpixeleditor/core';
+import { getCel, render, serializeSprite, type Cmd, type PixelPoint, type Point, type Rect } from '@ahpixeleditor/core';
 import { segment, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 
@@ -208,6 +208,27 @@ export class App {
   addFrame(): void {
     this.submit('add frame', [{ type: 'addFrame', duration: 100, copy: false }]);
     this.frameSel.set(this.frames().length);
+  }
+
+  // ---- file (the server checks and applies a loaded file; the editor never changes its copy itself)
+
+  save(): void {
+    const s = this.store.sprite;
+    if (!s) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([serializeSprite(s)], { type: 'application/json' }));
+    a.download = 'sprite.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0); // revoking at once can cancel the download
+  }
+
+  async open(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = ''; // so picking the same file again still fires change
+    if (!file) return;
+    if (this.store.history().length && !confirm('Open replaces the sprite and clears the undo history. Continue?')) return;
+    this.store.error.set(null);
+    this.store.send({ type: 'load', text: await file.text() });
   }
 
   clearSelection(): void { this.store.send({ type: 'select', rect: null }); }

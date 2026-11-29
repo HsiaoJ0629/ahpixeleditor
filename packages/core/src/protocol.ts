@@ -28,7 +28,8 @@ export type ClientMsg =
   | { type: 'undo' } | { type: 'redo' }
   | { type: 'revert.lastAi' }
   | { type: 'lock' } | { type: 'unlock' }
-  | { type: 'select'; rect: Rect | null };
+  | { type: 'select'; rect: Rect | null }
+  | { type: 'load'; text: string }; // a save file's text; replaces the document like create_sprite
 
 export function spriteToJson(s: Sprite): SpriteJson {
   return {

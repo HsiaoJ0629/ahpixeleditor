@@ -5,7 +5,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getCel, type ServerMsg } from '@ahpixeleditor/core';
+import { getCel, serializeSprite, type ServerMsg } from '@ahpixeleditor/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { PNG } from 'pngjs';
@@ -159,6 +159,46 @@ describe('MCP tools', () => {
     expect(session.state().selection).toBeNull(); // a new sprite clears it
   });
 
+  test('save and load round-trip the document; bad loads change nothing', async () => {
+    const { session, call } = await connect();
+    const dir = await mkdtemp(join(tmpdir(), 'ahpe-save-'));
+    const path = join(dir, 'a.json');
+    await call('create_sprite', { width: 4, height: 2 });
+    await call('add_layer', { name: 'top' });
+    await call('rect', { x: 0, y: 0, w: 2, h: 2, index: 3, filled: true });
+    expect((await call('save', { path })).isError).toBe(false);
+    const saved = JSON.stringify(session.state().sprite);
+
+    await call('create_sprite', { width: 8, height: 8 });
+    session.setSelection({ x: 0, y: 0, w: 1, h: 1 });
+    const msgs: ServerMsg[] = [];
+    session.onMessage((m) => msgs.push(m));
+    expect((await call('load', { path })).text).toMatch(/loaded .*\(4x2, 2 layers/);
+    expect(JSON.stringify(session.state().sprite)).toBe(saved);
+    expect(session.history.entries()).toHaveLength(0);
+    expect(session.selection).toBeNull();
+    expect(msgs.map((m) => m.type)).toEqual(['snapshot']);
+    await call('add_layer', { name: 'new' }); // must not reuse the loaded L2
+    expect(session.sprite.layers.map((l) => l.id)).toEqual(['L1', 'L2', 'L3']);
+
+    await writeFile(join(dir, 'bad.json'), '{"format":"nope"}');
+    expect(await call('load', { path: join(dir, 'bad.json') })).toMatchObject({ isError: true });
+    expect(session.sprite.layers).toHaveLength(3);
+    expect((await call('save', { path: join(dir, 'missing-dir', 'x.json') })).isError).toBe(true);
+    expect((await call('get_sprite_info')).isError).toBe(false); // still running
+
+    await writeFile(join(dir, 'package.json'), '{"name":"x"}');
+    expect((await call('save', { path: join(dir, 'package.json') })).text).toMatch(/not an ahpixeleditor save file/);
+    expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe('{"name":"x"}');
+    expect((await call('save', { path })).isError).toBe(false); // overwriting our own file is fine
+
+    const huge = JSON.parse(await readFile(path, 'utf8'));
+    huge.sprite.layers[1].id = huge.sprite.cels.find((c: { layerId: string }) => c.layerId === 'L2').layerId = 'L9007199254740992';
+    await writeFile(path, JSON.stringify(huge));
+    await call('load', { path });
+    expect((await call('add_layer', { name: 'after huge id' })).isError).toBe(false);
+  });
+
   test('drawing on a locked layer is an MCP error', async () => {
     const { session, call } = await connect();
     session.apply('lock', 'user', [{ type: 'setLayerProps', layerId: 'L1', locked: true }]);
@@ -247,6 +287,20 @@ describe('WebSocket and HTTP', () => {
       expect((await a.next()).type).toBe('error');
     }
     expect(session.selection).toEqual({ x: 1, y: 2, w: 3, h: 4 });
+  });
+
+  test('load over WebSocket replaces the sprite and sends a snapshot; bad text is an error', async () => {
+    const { session, port } = await web();
+    const c = client(port);
+    await c.open;
+    await c.next();
+    const other = new Session();
+    other.createSprite(5, 3);
+    c.send({ type: 'load', text: serializeSprite(other.sprite) });
+    expect(await c.next()).toMatchObject({ type: 'snapshot', state: { sprite: { width: 5, height: 3 }, history: [] } });
+    c.send({ type: 'load', text: 'garbage' });
+    expect(await c.next()).toMatchObject({ type: 'error' });
+    expect(session.sprite.width).toBe(5);
   });
 
   test('bad submits return error; addLayer ids are overwritten by the server', async () => {
