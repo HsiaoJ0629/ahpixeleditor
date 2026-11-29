@@ -82,6 +82,29 @@ Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `Ctrl+Z` undo, `
 Only one session can run at a time (it uses port 7777). The document lives in the server's memory
 and is lost when the Claude session ends; use `export_png` to keep a result.
 
+## Examples
+
+### A slime, drawn from a prompt
+
+The screenshot at the top. Claude got the prompt above, designed a 32×32 slime with a 16-colour
+palette on its own layer, checked `render_preview`, and fixed its own mistake: the first ground
+shadow was too dark and merged with the outline, so it lightened that palette slot and widened the
+shadow with two `rect` calls.
+
+### A ninja, recreated from a reference image
+
+![A pixel-art ninja reference image on the left, and the 88×123 sprite drawn through the MCP server on the right](https://raw.githubusercontent.com/HsiaoJ0629/ahpixeleditor/main/docs/example-ninja.png)
+
+Left: the reference image. Right: the sprite drawn through the MCP server. A small script measured
+the reference's pixel grid (about 5 image pixels per art pixel), took one colour per cell, made the
+white background transparent and reduced the colours to a 16-colour palette. The MCP tools then
+drew the result: `create_sprite(88, 123, palette)`, `add_layer("ninja")`, and 11
+`draw_pixel_map` calls of 12 rows each, so the editor played it back top to bottom and each band is
+one undo step.
+
+The image-to-grid step is not built in yet; an import tool is planned
+([ROADMAP.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/ROADMAP.md), "Import image → pixel art").
+
 ## MCP tools
 
 | Tool | What it does |
