@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  createSprite, deserializeSprite, executeCmd, getCel, History, render, resolvePixels, revertOf, serializeSprite, undoCmd,
+  createSprite, deserializeSprite, executeCmd, getCel, History, render, renderSheet, resizeCmd, resolvePixels, revertOf, serializeSprite, undoCmd,
   type Cmd, type Sprite, type Transaction,
 } from './index.js';
 
@@ -350,5 +350,66 @@ describe('save file', () => {
       [variant((d) => { d.sprite.frames = Array.from({ length: 1025 }, () => ({ duration: 1 })); }), /1\.\.1024 frames/],
     ];
     for (const [text, err] of cases) expect(() => deserializeSprite(text), String(err)).toThrow(err);
+  });
+});
+
+describe('animation', () => {
+  test('setFrameDuration changes one frame and undoes; bad values are rejected', () => {
+    const s = createSprite(2, 2);
+    executeCmd(s, { type: 'addFrame', duration: 100, copy: false });
+    const u = executeCmd(s, { type: 'setFrameDuration', frame: 1, duration: 250 });
+    expect(s.frames).toEqual([{ duration: 100 }, { duration: 250 }]);
+    undoCmd(s, u);
+    expect(s.frames[1].duration).toBe(100);
+    expect(() => executeCmd(s, { type: 'setFrameDuration', frame: 2, duration: 10 })).toThrow(/frame/);
+    expect(() => executeCmd(s, { type: 'setFrameDuration', frame: 0, duration: 0 })).toThrow(/duration/);
+    expect(() => executeCmd(s, { type: 'setFrameDuration', frame: 0, duration: 65536 })).toThrow(/duration/);
+  });
+
+  test('renderSheet puts each frame in its slot, hidden layers left out', () => {
+    const s = createSprite(2, 1, ['#000000', '#ff0000', '#00ff00', '#0000ff']);
+    for (const c of [
+      { type: 'addFrame', duration: 100, copy: false }, { type: 'addFrame', duration: 100, copy: false },
+      { type: 'addLayer', id: 'H', name: 'hidden' },
+      { type: 'setPixels', layerId: L, frame: 0, points: [{ x: 0, y: 0, index: 1 }] },
+      { type: 'setPixels', layerId: L, frame: 1, points: [{ x: 1, y: 0, index: 2 }] },
+      { type: 'setPixels', layerId: L, frame: 2, points: [{ x: 0, y: 0, index: 3 }] },
+      { type: 'setPixels', layerId: 'H', frame: 2, points: [{ x: 1, y: 0, index: 1 }] },
+      { type: 'setLayerProps', layerId: 'H', visible: false },
+    ] as Cmd[]) executeCmd(s, c);
+    const { width, height, data } = renderSheet(s);
+    expect([width, height]).toEqual([6, 1]);
+    const px = (x: number) => Array.from(data.subarray(x * 4, x * 4 + 4));
+    expect([0, 1, 2, 3, 4, 5].map(px)).toEqual([
+      [255, 0, 0, 255], [0, 0, 0, 0], [0, 0, 0, 0], [0, 255, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0],
+    ]);
+  });
+});
+
+describe('resizeCanvas', () => {
+  const art = () => {
+    const s = createSprite(3, 2);
+    executeCmd(s, { type: 'addFrame', duration: 100, copy: false });
+    executeCmd(s, { type: 'setPixels', layerId: L, frame: 0, points: [{ x: 0, y: 0, index: 1 }, { x: 2, y: 1, index: 2 }] });
+    executeCmd(s, { type: 'setPixels', layerId: L, frame: 1, points: [{ x: 1, y: 0, index: 3 }] });
+    return s;
+  };
+  test('grow at center pads with transparent pixels on every frame; undo restores', () => {
+    const s = art(), before = snapshot(s);
+    const u = executeCmd(s, resizeCmd(s, 5, 4));
+    expect([s.width, s.height]).toEqual([5, 4]);
+    expect(grid(s)).toEqual(['00000', '01000', '00020', '00000']);
+    expect(grid(s, L, 1)).toEqual(['00000', '00300', '00000', '00000']);
+    undoCmd(s, u);
+    expect(snapshot(s)).toBe(before);
+  });
+  test('shrink crops at the anchor; drawing then uses the new size', () => {
+    const s = art();
+    expect(resizeCmd(s, 2, 1, 'bottom-right')).toEqual({ type: 'resizeCanvas', width: 2, height: 1, x: -1, y: -1 });
+    executeCmd(s, resizeCmd(s, 2, 1, 'bottom-right'));
+    expect(grid(s)).toEqual(['02']);
+    executeCmd(s, { type: 'rect', layerId: L, frame: 0, x: 0, y: 0, w: 9, h: 9, index: 4, filled: true });
+    expect(grid(s)).toEqual(['44']);
+    expect(() => executeCmd(s, { type: 'resizeCanvas', width: 0, height: 1, x: 0, y: 0 })).toThrow(/width/);
   });
 });

@@ -1,8 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { deserializeSprite, getCel, isDrawCmd, serializeSprite, type Cmd, type Entry } from '@ahpixeleditor/core';
+import { basename, extname } from 'node:path';
+import { ANCHORS, deserializeSprite, fitImage, getCel, importCmds, isDrawCmd, PALETTE_STYLES, resizeCmd, serializeSprite, spriteFromImage, toAseprite, type Cmd, type Entry, type QuantizeOptions } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { clampScale, encodePng } from './png.js';
+import { readPng } from './import.js';
+import { clampScale, encodePng, encodeSheetPng } from './png.js';
 import { BusyError, type Session } from './session.js';
 
 const int = z.number().int();
@@ -42,8 +44,8 @@ export function createMcpServer(session: Session): McpServer {
       throw e;
     }
     const sel = session.selection, cmds = build();
-    if (sel && cmds.some((c) => c.type === 'setPalette' || c.type === 'setPaletteColor')) {
-      return { ...text('the user has selected an area, so palette changes (which recolour the whole sprite) are not allowed'), isError: true };
+    if (sel && cmds.some((c) => c.type === 'setPalette' || c.type === 'setPaletteColor' || c.type === 'resizeCanvas')) {
+      return { ...text('the user has selected an area, so palette changes and canvas resizes (which change the whole sprite) are not allowed'), isError: true };
     }
     // The user's selection limits every AI drawing command; pixels outside it are skipped.
     const entry = session.apply(label, 'ai', cmds.map((c) => (sel && isDrawCmd(c) ? { ...c, clip: sel } : c)));
@@ -117,6 +119,12 @@ export function createMcpServer(session: Session): McpServer {
   }, ({ x, y, index, layer, frame }) =>
     change(`fill ${x},${y} #${index}`, () => [{ type: 'fill', ...resolveTarget(layer, frame), x, y, index }]));
 
+  server.registerTool('resize_canvas', {
+    description: 'Change the canvas size (1..256 each side) on every layer and frame, keeping the art at the anchor (default center). Growing adds transparent space; shrinking crops. Undoable.',
+    inputSchema: { width: int.min(1).max(256), height: int.min(1).max(256), anchor: z.enum(ANCHORS as [string, ...string[]]).optional() },
+  }, ({ width, height, anchor = 'center' }) =>
+    change(`resize canvas ${width}x${height} (${anchor})`, () => [resizeCmd(session.sprite, width, height, anchor as (typeof ANCHORS)[number])]));
+
   server.registerTool('add_layer', {
     description: 'Add a layer on top and make it the current layer.',
     inputSchema: { name: z.string().min(1) },
@@ -135,10 +143,16 @@ export function createMcpServer(session: Session): McpServer {
 
   server.registerTool('add_frame', {
     description: 'Append a frame (empty, or copy: true copies the last frame) and make it current.',
-    inputSchema: { duration: int.min(1).optional(), copy: z.boolean().optional() },
+    inputSchema: { duration: int.min(1).max(65535).optional(), copy: z.boolean().optional() },
   }, ({ duration = 100, copy = false }) =>
     change(`add frame${copy ? ' (copy)' : ''}`, () => [{ type: 'addFrame', duration, copy }],
       () => session.selectFrame(session.sprite.frames.length - 1)));
+
+  server.registerTool('set_frame_duration', {
+    description: 'Set how long a frame shows during playback, in ms (1..65535).',
+    inputSchema: { index: int.min(0), duration: int.min(1).max(65535) },
+  }, ({ index, duration }) =>
+    change(`frame ${index} duration ${duration} ms`, () => [{ type: 'setFrameDuration', frame: index, duration }]));
 
   server.registerTool('select_frame', {
     description: 'Make a frame current (0-based).',
@@ -197,6 +211,25 @@ export function createMcpServer(session: Session): McpServer {
     return text(`ok: wrote ${path} at scale ${s}`);
   });
 
+  server.registerTool('export_sprite_sheet', {
+    description: 'Write every frame side by side (left to right, frame 0 first) as one PNG file. Scale default 1, capped so each side <= 8192 px.',
+    inputSchema: { path: z.string().regex(/\.png$/i, 'path must end in .png'), scale: int.min(1).optional() },
+  }, async ({ path, scale = 1 }) => {
+    const s = session.sprite;
+    const sc = clampScale({ width: s.width * s.frames.length, height: s.height }, scale, 8192);
+    await writeFile(path, encodeSheetPng(s, sc));
+    return text(`ok: wrote ${s.frames.length} frames to ${path} at scale ${sc}`);
+  });
+
+  server.registerTool('export_aseprite', {
+    description: 'Write the whole sprite (layers, frames, durations, palette) as an .aseprite file (path must end in .aseprite or .ase; an existing file is overwritten). Layers keep their visible/locked flags; no tags or slices.',
+    inputSchema: { path: z.string().regex(/\.(aseprite|ase)$/i, 'path must end in .aseprite or .ase') },
+  }, async ({ path }) => {
+    const bytes = toAseprite(session.sprite);
+    await writeFile(path, bytes);
+    return text(`ok: wrote ${bytes.length} bytes to ${path}`);
+  });
+
   const jsonPath = z.string().regex(/\.json$/i, 'path must end in .json');
 
   server.registerTool('save', {
@@ -221,6 +254,32 @@ export function createMcpServer(session: Session): McpServer {
     session.replace(sprite);
     const s = session.sprite;
     return text(`ok: loaded ${path} (${s.width}x${s.height}, ${s.layers.length} layers, ${s.frames.length} frames)`);
+  });
+
+  server.registerTool('import_image', {
+    description: 'Turn a PNG file into pixel art. Without width/height: adds it as a new layer (sized to the sprite, palette colours appended), one undo step, refused while the user has selected an area. With both width and height (1..256): replaces the sprite with a new one of that size, like create_sprite (cannot be undone). Styles: bw, sepia, green4, rgb15 and auto (the last two use colors, 2..255, default 16). mode fit keeps the whole image, crop fills the sprite. Only PNG by path.',
+    inputSchema: {
+      path: z.string(), style: z.enum(PALETTE_STYLES as [string, ...string[]]), colors: int.min(2).max(255).optional(),
+      dither: z.boolean().optional(), mode: z.enum(['fit', 'crop']).optional(), whiteToTransparent: z.boolean().optional(),
+      name: z.string().min(1).max(200).optional(), width: int.min(1).max(256).optional(), height: int.min(1).max(256).optional(),
+    },
+  }, async ({ path, style, colors, dither = false, mode = 'fit', whiteToTransparent = false, name, width, height }) => {
+    if ((width === undefined) !== (height === undefined)) throw new Error('give both width and height (new sprite) or neither (new layer)');
+    const src = await readPng(path); // checked before waiting, so a bad file changes nothing
+    const opts: QuantizeOptions = { style: style as QuantizeOptions['style'], colors, dither, whiteToTransparent };
+    const label = name ?? (basename(path, extname(path)) || 'image');
+    if (width !== undefined && height !== undefined) {
+      const sprite = spriteFromImage(fitImage(src, width, height, mode), opts, label);
+      try { await session.waitForLock(); } catch { return { ...text('busy'), isError: true }; }
+      session.replace(sprite);
+      return text(`ok: imported ${path} as a new ${width}x${height} sprite with ${sprite.palette.colors.length} colours`);
+    }
+    let id = '';
+    return change(`import ${label}`, () => {
+      if (session.selection) throw new Error('the user has selected an area, and importing changes the palette; ask them to clear it first');
+      const s = session.sprite;
+      return importCmds(s, fitImage(src, s.width, s.height, mode), opts, (id = session.newLayerId()), label, session.currentFrame());
+    }, () => session.selectLayer(id));
   });
 
   return server;

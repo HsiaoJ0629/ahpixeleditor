@@ -4,6 +4,7 @@
   <span class="status" aria-live="polite" [class.on]="store.connected()">{{ store.connected() ? 'connected' : 'reconnecting…' }}</span>
   <span class="spacer"></span>
   <button (click)="save()" [disabled]="!size() || store.playing()" title="Download the document as a .json file">Save</button>
+  <button (click)="exportAseprite()" [disabled]="!size() || store.playing()" title="Download a .aseprite file (opens in Aseprite and compatible tools)">Export .aseprite</button>
   <button (click)="fileInput.click()" title="Open a .json file (replaces the sprite and clears history)">Open</button>
   <input #fileInput type="file" accept=".json,application/json" hidden (change)="open(fileInput)">
   <button (click)="store.send({ type: 'undo' })" [disabled]="!store.history().length" title="Ctrl+Z">Undo</button>
@@ -49,6 +50,46 @@
       <p class="dim">Slot 0 is always transparent.</p>
     }
 
+    <h2>Canvas</h2>
+    <div class="row">
+      <input #cw type="number" min="1" max="256" [value]="dims().w" aria-label="Canvas width" style="width: 4.5em"> ×
+      <input #ch type="number" min="1" max="256" [value]="dims().h" aria-label="Canvas height" style="width: 4.5em">
+      <select [value]="anchor()" (change)="anchor.set($any($event.target).value)" aria-label="Keep the art at">
+        @for (a of anchors; track a) { <option [value]="a">{{ a }}</option> }
+      </select>
+      <button class="small" (click)="resize(cw.value, ch.value)" [disabled]="!size()" title="Crop or extend every layer and frame; undoable">Resize</button>
+    </div>
+
+    <h2>Import image</h2>
+    <div class="row">
+      <select [value]="importSizeChoice()" (change)="importSizeChoice.set($any($event.target).value)" aria-label="Import size">
+        <option value="current">Current size</option><option value="16">16×16</option><option value="32">32×32</option>
+        <option value="64">64×64</option><option value="custom">Custom…</option>
+      </select>
+      @if (importSizeChoice() === 'custom') {
+        <input type="number" min="1" max="256" [value]="importW()" (input)="importW.set($any($event.target).value)" aria-label="Import width" style="width: 4.5em"> ×
+        <input type="number" min="1" max="256" [value]="importH()" (input)="importH.set($any($event.target).value)" aria-label="Import height" style="width: 4.5em">
+      }
+    </div>
+    <div class="row">
+      <select [value]="importStyle()" (change)="importStyle.set($any($event.target).value)" aria-label="Palette style">
+        @for (st of styles; track st.id) { <option [value]="st.id">{{ st.label }}</option> }
+      </select>
+      @if (importStyle() === 'auto' || importStyle() === 'rgb15') {
+        <input type="number" min="2" max="255" [value]="importColors()" (input)="importColors.set($any($event.target).value)" aria-label="Colours" title="Colours" style="width: 4em">
+      }
+      <select [value]="importFit()" (change)="importFit.set($any($event.target).value)" aria-label="Fit or crop"><option value="fit">Fit</option><option value="crop">Crop</option></select>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" [checked]="importDither()" (change)="importDither.set($any($event.target).checked)"> Dither</label>
+      <label><input type="checkbox" [checked]="importWhite()" (change)="importWhite.set($any($event.target).checked)"> White → transparent</label>
+    </div>
+    <div class="row">
+      <button (click)="importFile.click()" [disabled]="!size() || store.playing()" title="Turn a picture into pixel art: a new layer, or a new sprite at the chosen size">Import image</button>
+      <input #importFile type="file" accept="image/*" hidden
+        (change)="importImage(importFile)">
+    </div>
+
     <h2>Layers <button class="small" (click)="addLayer()">+ Add</button></h2>
     <ul class="list">
       @for (l of layers(); track l.id) {
@@ -63,9 +104,17 @@
     <h2>Frames <button class="small" (click)="addFrame()">+ Add</button></h2>
     <div class="frames">
       @for (f of frames(); track f) {
-        <button [class.active]="frame() === f" (click)="frameSel.set(f)">{{ f }}</button>
+        <button [class.active]="(animFrame() ?? frame()) === f" (click)="frameSel.set(f)">{{ f }}</button>
       }
     </div>
+    <div class="row">
+      <button class="small" (click)="togglePlay()" [attr.aria-pressed]="animFrame() !== null" [disabled]="frames().length < 2">{{ animFrame() === null ? '▶ Play' : '■ Stop' }}</button>
+      <label><input type="checkbox" [checked]="onion()" (change)="onion.set($any($event.target).checked)"> Onion skin</label>
+    </div>
+    <label class="row">Frame {{ frame() }} ms
+      <input type="number" min="1" max="65535" [value]="duration()" (change)="setDuration(frame(), $any($event.target).value)" style="width: 6em">
+    </label>
+    <button class="small" (click)="exportSheet()" title="Download all frames side by side as a PNG">Export sheet</button>
 
     <h2>History</h2>
     <ol class="list history">

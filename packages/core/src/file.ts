@@ -35,7 +35,7 @@ export function deserializeSprite(text: string): Sprite {
     return { id: l.id, name: l.name, visible: l.visible, locked: l.locked };
   });
   if (!Array.isArray(j.frames) || !j.frames.length || j.frames.length > 1024) throw new Error('save file needs 1..1024 frames');
-  const frames = j.frames.map((f) => ({ duration: checkInt(f?.duration, 'frame duration', 1) }));
+  const frames = j.frames.map((f) => ({ duration: checkInt(f?.duration, 'frame duration', 1, 65535) }));
 
   if (!Array.isArray(j.cels) || j.cels.length !== layers.length * frames.length) throw new Error('save file needs exactly one cel per layer and frame');
   const seen = new Set<string>();

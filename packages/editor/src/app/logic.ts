@@ -31,3 +31,33 @@ export function strokeCmd(points: PixelPoint[], layerId: string, frame: number):
   });
   return { type: 'setPixels', layerId, frame, points: unique };
 }
+
+/** Frame shown after elapsedMs of looping playback, each frame held for its duration. */
+export function frameAt(durations: number[], elapsedMs: number): number {
+  const total = durations.reduce((a, b) => a + b, 0);
+  let t = total > 0 ? elapsedMs % total : 0;
+  for (let i = 0; i < durations.length; i++) {
+    if (t < durations[i]) return i;
+    t -= durations[i];
+  }
+  return 0;
+}
+
+/** Onion skin: the previous and next frame that exist (no wrap-around). */
+export function onionFrames(count: number, current: number): number[] {
+  return [current - 1, current + 1].filter((f) => f >= 0 && f < count);
+}
+
+/** Size chosen for an import: null = "current" (a new layer on this sprite), else a new sprite of that size. */
+export function importSize(choice: string, w: number, h: number): { width: number; height: number } | null {
+  if (choice === 'current') return null;
+  const [width, height] = choice === 'custom' ? [w, h] : [Number(choice), Number(choice)];
+  if (![width, height].every((n) => Number.isInteger(n) && n >= 1 && n <= 256)) throw new Error('size must be whole numbers from 1 to 256');
+  return { width, height };
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}

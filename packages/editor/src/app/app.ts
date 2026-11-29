@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, viewChild } from '@angular/core';
-import { getCel, render, serializeSprite, type Cmd, type PixelPoint, type Point, type Rect } from '@ahpixeleditor/core';
-import { segment, strokeCmd, zoomFor } from './logic';
+import { getCel, ANCHORS, fitImage, PALETTE_STYLES, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type FitMode, type PaletteStyle, type PixelPoint, type Point, type Rect } from '@ahpixeleditor/core';
+import { frameAt, importSize, onionFrames, segment, strokeCmd, toBase64, zoomFor } from './logic';
 import { Store } from './store';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
@@ -22,6 +22,8 @@ export class App {
   readonly layerSel = signal(''); // '' = top layer until the user picks one
   readonly frameSel = signal(0);
   readonly preview = signal<PixelPoint[]>([]);
+  readonly animFrame = signal<number | null>(null); // frame shown by playback; null = not playing (view-only)
+  readonly onion = signal(false);
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private stroke: { last: Point; points: PixelPoint[] } | null = null;
@@ -35,6 +37,7 @@ export class App {
   readonly palette = computed(() => (this.store.tick(), [...(this.store.sprite?.palette.colors ?? [])]));
   readonly layers = computed(() => (this.store.tick(), [...(this.store.sprite?.layers ?? [])].reverse().map((l) => ({ ...l }))));
   readonly frames = computed(() => (this.store.tick(), (this.store.sprite?.frames ?? []).map((_, i) => i)));
+  readonly duration = computed(() => (this.store.tick(), this.store.sprite?.frames[this.frame()]?.duration ?? 100));
   readonly historyNewestFirst = computed(() => [...this.store.history()].reverse());
   /** Selected layer/frame, falling back if they vanished (undo, new sprite). */
   readonly layer = computed(() => {
@@ -58,7 +61,9 @@ export class App {
     store.connect();
     effect(() => {
       this.store.tick();
-      this.draw(this.frame(), this.preview(), this.dragRect() ?? this.store.selection());
+      const a = this.animFrame(), anim = a !== null && a < this.frames().length ? a : null; // undo may remove frames mid-play
+      const onion = anim === null && this.onion() ? onionFrames(this.frames().length, this.frame()) : [];
+      this.draw(anim ?? this.frame(), this.preview(), this.dragRect() ?? this.store.selection(), onion);
     });
     effect(() => {
       // Keep the colour index inside the palette.
@@ -69,7 +74,7 @@ export class App {
 
   // ---- canvas
 
-  private draw(frame: number, preview: PixelPoint[], sel: Rect | null): void {
+  private draw(frame: number, preview: PixelPoint[], sel: Rect | null, onion: number[] = []): void {
     const s = this.store.sprite;
     const canvas = this.canvas().nativeElement;
     if (!s) return;
@@ -89,9 +94,15 @@ export class App {
 
     if (this.off?.width !== s.width || this.off.height !== s.height) this.off = new OffscreenCanvas(s.width, s.height);
     const off = this.off;
-    off.getContext('2d')!.putImageData(new ImageData(render(s, frame) as Uint8ClampedArray<ArrayBuffer>, s.width, s.height), 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(off, 0, 0, w, h);
+    const blit = (f: number, alpha: number) => {
+      off.getContext('2d')!.putImageData(new ImageData(render(s, f) as Uint8ClampedArray<ArrayBuffer>, s.width, s.height), 0, 0);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(off, 0, 0, w, h);
+      ctx.globalAlpha = 1;
+    };
+    for (const f of onion) blit(f, 0.3); // neighbours faded under the current frame
+    blit(frame, 1);
 
     for (const p of preview) {
       ctx.fillStyle = p.index === 0 ? 'rgba(255,255,255,0.7)' : s.palette.colors[p.index];
@@ -128,6 +139,7 @@ export class App {
   down(e: PointerEvent): void {
     const s = this.store.sprite, layer = this.layer();
     if (!s || !layer || e.button !== 0) return;
+    this.animFrame.set(null); // drawing stops playback, so you always draw on the frame you see
     const p = this.cell(e), frame = this.frame();
     const tool = this.tool();
     if (tool === 'select') {
@@ -214,12 +226,53 @@ export class App {
 
   save(): void {
     const s = this.store.sprite;
+    if (s) download(new Blob([serializeSprite(s)], { type: 'application/json' }), 'sprite.json');
+  }
+
+  exportAseprite(): void {
+    const s = this.store.sprite;
+    if (s) download(new Blob([toAseprite(s) as BlobPart], { type: 'application/octet-stream' }), 'sprite.aseprite');
+  }
+
+  /** All frames side by side as a 1x PNG (the same image as the export_sprite_sheet tool at scale 1). */
+  exportSheet(): void {
+    const s = this.store.sprite;
     if (!s) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([serializeSprite(s)], { type: 'application/json' }));
-    a.download = 'sprite.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 0); // revoking at once can cancel the download
+    const { data, width, height } = renderSheet(s);
+    const c = new OffscreenCanvas(width, height);
+    c.getContext('2d')!.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+    void c.convertToBlob({ type: 'image/png' }).then((b) => download(b, 'sheet.png'));
+  }
+
+  // ---- animation (view-only: nothing is sent to the server)
+
+  togglePlay(): void {
+    if (this.animFrame() !== null) { this.animFrame.set(null); return; }
+    const start = performance.now();
+    const step = (now: number) => {
+      const s = this.store.sprite;
+      if (this.animFrame() === null || !s) return; // stopped
+      this.animFrame.set(frameAt(s.frames.map((f) => f.duration), now - start));
+      requestAnimationFrame(step);
+    };
+    this.animFrame.set(0);
+    requestAnimationFrame(step);
+  }
+
+  readonly anchors = ANCHORS;
+  readonly dims = computed(() => (this.store.tick(), { w: this.store.sprite?.width ?? 0, h: this.store.sprite?.height ?? 0 }));
+  readonly anchor = signal<Anchor>('center');
+
+  resize(w: string, h: string): void {
+    const s = this.store.sprite, width = Number(w), height = Number(h);
+    if (!s || !Number.isInteger(width) || !Number.isInteger(height)) return;
+    if (width === s.width && height === s.height) return;
+    this.submit(`resize canvas ${width}x${height} (${this.anchor()})`, [resizeCmd(s, width, height, this.anchor())]);
+  }
+
+  setDuration(frame: number, value: string): void {
+    const duration = Number(value);
+    if (Number.isInteger(duration) && duration >= 1) this.submit(`frame ${frame} duration ${duration} ms`, [{ type: 'setFrameDuration', frame, duration }]);
   }
 
   async open(input: HTMLInputElement): Promise<void> {
@@ -229,6 +282,42 @@ export class App {
     if (this.store.history().length && !confirm('Open replaces the sprite and clears the undo history. Continue?')) return;
     this.store.error.set(null);
     this.store.send({ type: 'load', text: await file.text() });
+  }
+
+  // ---- import image (the browser decodes and fits it; the server quantises and applies it, so the palette merge sees the real palette)
+
+  readonly styles: { id: PaletteStyle; label: string }[] = PALETTE_STYLES.map((id) => ({ id, label: { bw: 'Black & white', sepia: 'Sepia', green4: '4-shade green', rgb15: '15-bit colour', auto: 'Auto' }[id] }));
+  readonly importStyle = signal<PaletteStyle>('auto');
+  readonly importSizeChoice = signal('current');
+  readonly importW = signal('32');
+  readonly importH = signal('32');
+  readonly importColors = signal('16');
+  readonly importFit = signal<FitMode>('fit');
+  readonly importDither = signal(false);
+  readonly importWhite = signal(false);
+
+  async importImage(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0], s = this.store.sprite;
+    input.value = '';
+    if (!file || !s) return;
+    this.store.error.set(null);
+    let size: ReturnType<typeof importSize>;
+    try { size = importSize(this.importSizeChoice(), Number(this.importW()), Number(this.importH())); } catch (e) { this.store.error.set((e as Error).message); return; }
+    if (size && this.store.history().length && !confirm('Importing at a new size replaces the sprite and clears the undo history. Continue?')) return;
+    let bmp: ImageBitmap;
+    try { bmp = await createImageBitmap(file); } catch { this.store.error.set('this browser cannot read that image'); return; }
+    if (bmp.width > 4096 || bmp.height > 4096) { bmp.close(); this.store.error.set(`image is ${bmp.width}×${bmp.height}; the limit is 4096 px per side`); return; }
+    const c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    const { width, height } = bmp;
+    bmp.close();
+    const px = ctx.getImageData(0, 0, width, height).data;
+    const fitted = fitImage({ width, height, data: new Uint8Array(px.buffer, px.byteOffset, px.length) }, size?.width ?? s.width, size?.height ?? s.height, this.importFit());
+    this.wantNewLayer = !size; // a new-size import resets instead
+    this.store.send({
+      type: 'import', name: file.name.replace(/[.][^.]*$/, '') || 'image', frame: this.frame(), rgba: toBase64(fitted.data),
+      style: this.importStyle(), colors: Number(this.importColors()) || undefined, dither: this.importDither(), whiteToTransparent: this.importWhite(), size: size ?? undefined,
+    });
   }
 
   clearSelection(): void { this.store.send({ type: 'select', rect: null }); }
@@ -251,6 +340,14 @@ export class App {
     const t = this.tools.find((t) => t.key.toLowerCase() === k);
     if (t) this.tool.set(t.id);
   }
+}
+
+function download(blob: Blob, name: string): void {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 0); // revoking at once can cancel the download
 }
 
 /** Rectangle covering both cells, inclusive. */

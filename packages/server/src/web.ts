@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { deserializeSprite, type ClientMsg, type Cmd, type ServerMsg } from '@ahpixeleditor/core';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { handleImport } from './import.js';
 import type { Session } from './session.js';
 
 const TYPES: Record<string, string> = {
@@ -106,6 +107,7 @@ export function startWeb(session: Session, { port, host = '127.0.0.1', editorDir
         if (typeof msg.text !== 'string') throw new Error('load needs the file text');
         session.replace(deserializeSprite(msg.text));
         break;
+      case 'import': handleImport(session, msg); break;
       default: throw new Error(`unknown message type ${JSON.stringify((msg as { type?: unknown })?.type)}`);
     }
   }

@@ -17,7 +17,15 @@ contains none of its code.
 - One shared undo history for you and the AI. Each AI tool call is one undo step.
 - "Revert last AI step" removes the AI's last change but keeps your edits on top of it.
 - While you draw a stroke, AI calls wait (up to 5 s) so the two never collide.
+- Animation: play frames at their own durations, onion skin, and export a sprite sheet PNG.
 - Save and Open the document as a `.json` file, from the editor or through the `save` / `load` tools.
+- Change the canvas size (crop or extend at any of 9 anchors), undoable, in the editor or with `resize_canvas`.
+- Export an `.aseprite` file (layers, frames, palette) with **Export .aseprite** or the `export_aseprite` tool.
+- Import a picture as pixel art: **Import image** in the editor (any format your browser reads) or the
+  `import_image` tool (PNG). Pick a palette style (black & white, sepia, 4-shade green, 15-bit colour or
+  auto), colour count, dithering, fit or crop, and "white to transparent" for a plain white background.
+  At the current size it adds a layer (one undo step); at 16x16, 32x32, 64x64 or a custom size it starts
+  a new sprite instead. Photos usually need dithering to read at 32x32.
 - Select an area (`M`) to limit the AI to it: its drawing only changes pixels inside the selection,
   and palette changes are refused until you clear it (`Esc`).
 
@@ -106,7 +114,6 @@ drew the result: `create_sprite(88, 123, palette)`, `add_layer("ninja")`, and 11
 `draw_pixel_map` calls of 12 rows each, so the editor played it back top to bottom and each band is
 one undo step.
 
-The image-to-grid step is not built in yet; an import tool is planned.
 
 ## MCP tools
 
@@ -118,11 +125,15 @@ The image-to-grid step is not built in yet; an import tool is planned.
 | `draw_pixel_map(x, y, rows, legend)` | Draw a text grid; the main drawing tool |
 | `draw_pixels(points)`, `line(...)`, `rect(...)`, `fill(x, y, index)` | Basic drawing |
 | `add_layer(name)`, `select_layer(layer)` | Layers |
-| `add_frame(duration?, copy?)`, `select_frame(index)` | Frames |
+| `add_frame(duration?, copy?)`, `select_frame(index)`, `set_frame_duration(index, duration)` | Frames |
+| `export_sprite_sheet(path, scale?)` | Save all frames side by side as one PNG |
 | `get_pixels(layer?, frame?)` | Read a layer back as a text grid |
 | `render_preview(scale?)` | PNG preview of the current frame |
 | `undo()` | Undo the newest step |
 | `export_png(path, scale?)` | Save the current frame as a PNG |
+| `resize_canvas(width, height, anchor?)` | Crop or extend the canvas; the art stays at the anchor (default `center`) |
+| `export_aseprite(path)` | Save layers, frames and palette as an `.aseprite` file (uncompressed; no tags or slices) |
+| `import_image(path, style, colors?, dither?, mode?, whiteToTransparent?, name?, width?, height?)` | Turn a PNG into pixel art. `style` is `bw`, `sepia`, `green4`, `rgb15` or `auto` (`colors` 2..255, default 16); `mode` is `fit` (default) or `crop`. Without `width`/`height`: a new layer at the sprite size, one undo step, refused while an area is selected. With both (1..256): a new sprite, like `create_sprite` |
 | `save(path)` / `load(path)` | Save the document to a `.json` file / open one (load replaces the sprite and clears history) |
 
 The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the

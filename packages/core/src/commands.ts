@@ -1,6 +1,6 @@
 import {
   checkColors, checkHex, checkIndex, checkInt, createImage, getCel, getLayer, inBounds,
-  type Hex, type Layer, type Sprite,
+  type Hex, type Image, type Layer, type Sprite,
 } from './model.js';
 
 export type Point = { x: number; y: number };
@@ -17,6 +17,9 @@ export type Cmd =
   | { type: 'setPalette'; colors: Hex[] }
   | { type: 'addLayer'; id: string; name: string }
   | { type: 'addFrame'; duration: number; copy: boolean }
+  | { type: 'setFrameDuration'; frame: number; duration: number }
+  /** New canvas size; the old image lands with its top-left at (x, y), so negative x/y crop. */
+  | { type: 'resizeCanvas'; width: number; height: number; x: number; y: number }
   | { type: 'setLayerProps'; layerId: string; name?: string; visible?: boolean; locked?: boolean };
 
 export type DrawCmd = Extract<Cmd, { layerId: string; frame: number; type: 'setPixels' | 'pixelMap' | 'line' | 'rect' | 'fill' }>
@@ -30,12 +33,25 @@ export type UndoData =
   | { kind: 'palette'; before: Hex[]; cleared: PixelUndo[] }
   | { kind: 'addLayer'; id: string }
   | { kind: 'addFrame'; frame: number }
+  | { kind: 'frameDuration'; frame: number; before: number }
+  | { kind: 'resize'; width: number; height: number; images: Image[] } // old size and every old cel image, in cel order
   | { kind: 'layerProps'; layerId: string; before: Partial<Layer> };
 
 const DRAW_TYPES = new Set(['setPixels', 'pixelMap', 'line', 'rect', 'fill']);
 
 export function isDrawCmd(cmd: Cmd): cmd is DrawCmd {
   return DRAW_TYPES.has(cmd.type);
+}
+
+export type Anchor = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+export const ANCHORS: Anchor[] = ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'];
+
+/** resizeCanvas command that keeps the old image at the given anchor (center: extra space split evenly). */
+export function resizeCmd(sprite: Pick<Sprite, 'width' | 'height'>, width: number, height: number, anchor: Anchor = 'center'): Cmd {
+  const pos = (extra: number, side: 'start' | 'mid' | 'end') => (side === 'start' ? 0 : side === 'end' ? extra : Math.floor(extra / 2));
+  const h = anchor.endsWith('left') ? 'start' : anchor.endsWith('right') ? 'end' : 'mid';
+  const v = anchor.startsWith('top') ? 'start' : anchor.startsWith('bottom') ? 'end' : 'mid';
+  return { type: 'resizeCanvas', width, height, x: pos(width - sprite.width, h), y: pos(height - sprite.height, v) };
 }
 
 /** Pixels a drawing command writes, in drawing order, clipped to the sprite. Pure. */
@@ -177,7 +193,7 @@ export function executeCmd(sprite: Sprite, cmd: Cmd): UndoData {
       return { kind: 'addLayer', id: cmd.id };
     }
     case 'addFrame': {
-      const duration = checkInt(cmd.duration, 'duration', 1);
+      const duration = checkInt(cmd.duration, 'duration', 1, 65535);
       const frame = sprite.frames.length;
       for (const layer of sprite.layers) {
         const image = createImage(sprite.width, sprite.height);
@@ -186,6 +202,30 @@ export function executeCmd(sprite: Sprite, cmd: Cmd): UndoData {
       }
       sprite.frames.push({ duration });
       return { kind: 'addFrame', frame };
+    }
+    case 'setFrameDuration': {
+      const frame = checkInt(cmd.frame, 'frame', 0, sprite.frames.length - 1);
+      const duration = checkInt(cmd.duration, 'duration', 1, 65535); // 65535: the .aseprite field size
+      const before = sprite.frames[frame].duration;
+      sprite.frames[frame].duration = duration;
+      return { kind: 'frameDuration', frame, before };
+    }
+    case 'resizeCanvas': {
+      const width = checkInt(cmd.width, 'width', 1, 256), height = checkInt(cmd.height, 'height', 1, 256);
+      const dx = checkInt(cmd.x, 'x', -256, 256), dy = checkInt(cmd.y, 'y', -256, 256);
+      const before = { width: sprite.width, height: sprite.height, images: sprite.cels.map((c) => c.image) };
+      for (const cel of sprite.cels) {
+        const old = cel.image, img = createImage(width, height);
+        for (let y = Math.max(0, dy); y < Math.min(height, dy + old.height); y++) {
+          for (let x = Math.max(0, dx); x < Math.min(width, dx + old.width); x++) {
+            img.pixels[y * width + x] = old.pixels[(y - dy) * old.width + (x - dx)];
+          }
+        }
+        cel.image = img;
+      }
+      sprite.width = width;
+      sprite.height = height;
+      return { kind: 'resize', ...before };
     }
     case 'setLayerProps': {
       const layer = getLayer(sprite, cmd.layerId);
@@ -234,6 +274,14 @@ export function undoCmd(sprite: Sprite, undo: UndoData): void {
     case 'addFrame':
       sprite.frames.splice(undo.frame, 1);
       sprite.cels = sprite.cels.filter((c) => c.frame !== undo.frame);
+      break;
+    case 'frameDuration':
+      sprite.frames[undo.frame].duration = undo.before;
+      break;
+    case 'resize':
+      sprite.width = undo.width;
+      sprite.height = undo.height;
+      sprite.cels.forEach((c, i) => { c.image = undo.images[i]; });
       break;
     case 'layerProps':
       Object.assign(getLayer(sprite, undo.layerId), undo.before);

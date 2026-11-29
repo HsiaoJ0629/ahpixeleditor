@@ -125,23 +125,32 @@ export class Session {
 
   // ---- changes
   apply(label: string, author: 'ai' | 'user', cmds: Cmd[]): Entry {
+    const size = this.size();
     const entry = this.history.apply({ id: this.txId + 1, label, author, cmds });
     this.txId++;
     this.version++;
     this.emit({ type: 'tx.applied', version: this.version, tx: entry.tx });
+    if (this.size() !== size && this.selection) this.setSelection(null);
     return entry;
   }
+  /** The AI area no longer means the same pixels once the canvas size changes, so a resize clears it. */
+  private size(): string { return `${this.sprite.width}x${this.sprite.height}`; }
+  private clearSelectionIfResized(size: string): void { if (this.size() !== size) this.selection = null; }
   undo(): Entry | undefined {
+    const size = this.size();
     const entry = this.history.undo();
     if (entry) {
+      this.clearSelectionIfResized(size);
       this.version++;
       this.emit({ type: 'tx.undone', txId: entry.tx.id, state: this.state() });
     }
     return entry;
   }
   redo(): Entry | undefined {
+    const size = this.size();
     const entry = this.history.redo();
     if (entry) {
+      this.clearSelectionIfResized(size);
       this.version++;
       this.emit({ type: 'tx.redone', txId: entry.tx.id, state: this.state() });
     }
@@ -152,6 +161,10 @@ export class Session {
     const entries = this.history.entries();
     const ai = [...entries].reverse().find((e) => e.tx.author === 'ai');
     if (!ai) throw new Error('no AI step to revert');
+    // Pixel undo data holds pre-resize coordinates, so reverting across a resize would hit the wrong pixels.
+    if (entries.slice(entries.indexOf(ai) + 1).some((e) => e.undo.some((u) => u.kind === 'resize'))) {
+      throw new Error('the canvas was resized after that AI step, so it cannot be reverted; use Undo instead');
+    }
     const tx = revertOf(ai, this.sprite);
     if (!tx) throw new Error('nothing to revert');
     return this.apply(tx.label, 'user', tx.cmds);
