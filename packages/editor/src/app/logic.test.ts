@@ -1,6 +1,6 @@
 import { createSprite, executeCmd, getCel, type PixelPoint } from '@ahpixeleditor/core';
 import { describe, expect, test } from 'vitest';
-import { frameAt, importSize, onionFrames, revealUpTo, segment, strokeCmd, toBase64, TX_CAP_MS, zoomFor } from './logic';
+import { frameAt, importSize, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, toBase64, TX_CAP_MS, zoomFor } from './logic';
 
 describe('tool -> command mapping', () => {
   test('a pencil stroke gives one setPixels with gap-free, unique points', () => {
@@ -65,4 +65,15 @@ describe('import helpers', () => {
     const bytes = Uint8Array.from({ length: 70000 }, (_, i) => i % 251);
     expect(Array.from(Buffer.from(toBase64(bytes), 'base64'))).toEqual(Array.from(bytes));
   });
+});
+
+test('stepZoom walks the levels and respects the 4096 px cap', () => {
+  const s = { width: 32, height: 32 };
+  expect(stepZoom(16, 1, s)).toBe(24);
+  expect(stepZoom(16, -1, s)).toBe(12);
+  expect(stepZoom(5, 1, s)).toBe(6);   // fit zoom between levels
+  expect(stepZoom(1, -1, s)).toBe(1);
+  expect(stepZoom(64, 1, { width: 256, height: 256 })).toBe(16); // clamped: 256 x 16 = 4096, never "in" to a smaller zoom
+  expect(stepZoom(64, -1, { width: 256, height: 256 })).toBe(12);
+  expect(maxZoom({ width: 256, height: 100 })).toBe(16);
 });

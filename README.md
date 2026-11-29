@@ -19,7 +19,8 @@ contains none of its code.
 - While you draw a stroke, AI calls wait (up to 5 s) so the two never collide.
 - Animation: play frames at their own durations, onion skin, and export a sprite sheet PNG.
 - Save and Open the document as a `.json` file, from the editor or through the `save` / `load` tools.
-- Change the canvas size (crop or extend at any of 9 anchors), undoable, in the editor or with `resize_canvas`.
+- Zoom in and out (up to 64×, less for big sprites so the canvas stays at most 4096 px) or fit to the window.
+- Change the canvas size (common sizes or custom; crop or extend at any of 9 anchors), undoable, in the editor or with `resize_canvas`.
 - Export an `.aseprite` file (layers, frames, palette) with **Export .aseprite** or the `export_aseprite` tool.
 - Import a picture as pixel art: **Import image** in the editor (any format your browser reads) or the
   `import_image` tool (PNG). Pick a palette style (black & white, sepia, 4-shade green, 15-bit colour or
@@ -94,7 +95,8 @@ lock), and the hidden tool it syncs through relies on Claude Desktop keeping it 
    > Check render_preview and fix mistakes.
 
 Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `M` select AI area, `Esc` clear it,
-`Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo (`Cmd` on macOS).
+`Ctrl` + `+` / `-` zoom (or Ctrl+wheel, or `+` / `-` alone), `Ctrl+0` or `0` fit and centre, hold `Space` (or
+the middle mouse button) and drag, or use the wheel, to move the canvas anywhere, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo (`Cmd` on macOS).
 
 Only one session can run at a time (it uses port 7777). The document lives in the server's memory
 and is lost when the Claude session ends; use **Save** (or the `save` tool) to keep it, and

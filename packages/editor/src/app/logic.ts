@@ -61,3 +61,18 @@ export function toBase64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+
+export const ZOOM_LEVELS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
+
+/** Largest zoom that keeps the canvas <= 4096 px per side (Safari/iOS canvas area limit is about 4096²). */
+export function maxZoom(sprite: Pick<Sprite, 'width' | 'height'>): number {
+  return Math.max(1, Math.floor(4096 / Math.max(sprite.width, sprite.height)));
+}
+
+/** Next zoom level in or out from z (clamped to maxZoom first); at either end it stays put. */
+export function stepZoom(z: number, dir: 1 | -1, sprite: Pick<Sprite, 'width' | 'height'>): number {
+  const max = maxZoom(sprite);
+  z = Math.min(z, max);
+  const levels = ZOOM_LEVELS.filter((l) => l <= max);
+  return (dir > 0 ? levels.find((l) => l > z) : [...levels].reverse().find((l) => l < z)) ?? z;
+}

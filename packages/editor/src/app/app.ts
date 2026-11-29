@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, viewChild } from '@angular/core';
 import { getCel, ANCHORS, fitImage, PALETTE_STYLES, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type FitMode, type PaletteStyle, type PixelPoint, type Point, type Rect } from '@ahpixeleditor/core';
-import { frameAt, importSize, onionFrames, segment, strokeCmd, toBase64, zoomFor } from './logic';
+import { frameAt, importSize, maxZoom, onionFrames, segment, stepZoom, strokeCmd, toBase64, zoomFor } from './logic';
 import { Store } from './store';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
@@ -29,6 +29,12 @@ export class App {
   private stroke: { last: Point; points: PixelPoint[] } | null = null;
   private dragStart: Point | null = null;
   readonly dragRect = signal<Rect | null>(null); // selection being dragged, before the server has it
+  // ---- pan (view-only): hold Space or use the middle button, then drag to scroll the stage
+  readonly spaceHeld = signal(false);
+  readonly panning = signal(false);
+  private pan: { x: number; y: number; ox: number; oy: number } | null = null;
+  readonly panX = signal(0); // canvas offset from the centre of the stage, in screen px; free, not limited by scrolling
+  readonly panY = signal(0);
   private wantNewLayer = false;
   private off: OffscreenCanvas | null = null;
   readonly hasAi = computed(() => this.store.history().some((h) => h.author === 'ai'));
@@ -78,19 +84,19 @@ export class App {
     const s = this.store.sprite;
     const canvas = this.canvas().nativeElement;
     if (!s) return;
-    const z = zoomFor(s);
+    const z = this.zoomLevel();
     const w = s.width * z, h = s.height * z;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext('2d')!;
 
     // Checkerboard shows transparency.
     const c = Math.max(4, z / 2);
-    for (let y = 0; y < h; y += c) {
-      for (let x = 0; x < w; x += c) {
-        ctx.fillStyle = (x / c + y / c) % 2 ? '#cfcfcf' : '#f4f4f4';
-        ctx.fillRect(x, y, c, c);
-      }
-    }
+    // One pattern fill, not a fillRect per square (a 4096 px canvas would need ~260k of them).
+    const tile = new OffscreenCanvas(2 * c, 2 * c), t = tile.getContext('2d')!;
+    t.fillStyle = '#f4f4f4'; t.fillRect(0, 0, 2 * c, 2 * c);
+    t.fillStyle = '#cfcfcf'; t.fillRect(c, 0, c, c); t.fillRect(0, c, c, c);
+    ctx.fillStyle = ctx.createPattern(tile, 'repeat')!;
+    ctx.fillRect(0, 0, w, h);
 
     if (this.off?.width !== s.width || this.off.height !== s.height) this.off = new OffscreenCanvas(s.width, s.height);
     const off = this.off;
@@ -138,7 +144,7 @@ export class App {
 
   down(e: PointerEvent): void {
     const s = this.store.sprite, layer = this.layer();
-    if (!s || !layer || e.button !== 0) return;
+    if (!s || !layer || e.button !== 0 || this.spaceHeld()) return; // Space + drag pans instead (panDown)
     this.animFrame.set(null); // drawing stops playback, so you always draw on the frame you see
     const p = this.cell(e), frame = this.frame();
     const tool = this.tool();
@@ -263,7 +269,47 @@ export class App {
   readonly dims = computed(() => (this.store.tick(), { w: this.store.sprite?.width ?? 0, h: this.store.sprite?.height ?? 0 }));
   readonly anchor = signal<Anchor>('center');
 
+  // ---- view zoom (view-only); null = fit the sprite to about 1024 px
+  readonly zoom = signal<number | null>(null);
+  // Clamped every time, so a zoom chosen on a small sprite cannot blow up after a resize or Open.
+  readonly zoomLevel = computed(() => {
+    const d = this.dims(), size = { width: d.w, height: d.h };
+    return d.w ? Math.min(this.zoom() ?? zoomFor(size), maxZoom(size)) : 1;
+  });
+  private wheelZoom = 0; // pinch/ctrl+wheel deltas add up until they pass one step
+  zoomBy(dir: 1 | -1): void {
+    const d = this.dims();
+    if (!d.w) return;
+    const from = this.zoomLevel(), to = stepZoom(from, dir, { width: d.w, height: d.h });
+    // Scale the pan offset too, so the spot at the centre of the screen stays there.
+    this.panX.update((x) => Math.round((x * to) / from));
+    this.panY.update((y) => Math.round((y * to) / from));
+    this.zoom.set(to);
+  }
+  /** Fit: automatic zoom, canvas back in the middle. */
+  fit(): void { this.zoom.set(null); this.panX.set(0); this.panY.set(0); }
+  wheel(e: WheelEvent): void {
+    e.preventDefault();
+    const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1; // Firefox wheels report lines
+    if (e.ctrlKey || e.metaKey) {
+      this.wheelZoom += e.deltaY * px;
+      if (Math.abs(this.wheelZoom) >= 50) { this.zoomBy(this.wheelZoom < 0 ? 1 : -1); this.wheelZoom = 0; }
+      return;
+    }
+    this.panX.update((x) => x - e.deltaX * px); // plain wheel / trackpad moves the canvas
+    this.panY.update((y) => y - e.deltaY * px);
+  }
+
+  // ---- canvas size: common square sizes or custom
+  readonly sizePresets = [16, 32, 48, 64, 128, 256];
+  readonly sizeChoice = signal<string | null>(null); // null = follow the current size
+  readonly sizeValue = computed(() => {
+    const d = this.dims();
+    return this.sizeChoice() ?? (d.w === d.h && this.sizePresets.includes(d.w) ? String(d.w) : 'custom');
+  });
+
   resize(w: string, h: string): void {
+    this.sizeChoice.set(null);
     const s = this.store.sprite, width = Number(w), height = Number(h);
     if (!s || !Number.isInteger(width) || !Number.isInteger(height)) return;
     if (width === s.width && height === s.height) return;
@@ -322,9 +368,34 @@ export class App {
 
   clearSelection(): void { this.store.send({ type: 'select', rect: null }); }
 
+  panDown(e: PointerEvent, stage: HTMLElement): void {
+    if (e.button !== 1 && !(e.button === 0 && this.spaceHeld())) return;
+    e.preventDefault(); // middle button would otherwise start the browser's autoscroll
+    stage.setPointerCapture(e.pointerId);
+    this.pan = { x: e.clientX, y: e.clientY, ox: this.panX(), oy: this.panY() };
+    this.panning.set(true);
+  }
+  panMove(e: PointerEvent): void {
+    if (!this.pan) return;
+    this.panX.set(this.pan.ox + e.clientX - this.pan.x);
+    this.panY.set(this.pan.oy + e.clientY - this.pan.y);
+  }
+  panUp(): void { this.pan = null; this.panning.set(false); }
+
+  @HostListener('window:keyup', ['$event'])
+  keyUp(e: KeyboardEvent): void { if (e.key === ' ') this.spaceHeld.set(false); }
+  @HostListener('window:blur')
+  blur(): void { this.spaceHeld.set(false); } // a keyup we never saw (switched windows)
+
   @HostListener('window:keydown', ['$event'])
   key(e: KeyboardEvent): void {
     if ((e.target as Element).closest('input') || e.altKey) return;
+    if (e.key === ' ') {
+      if ((e.target as Element).closest('button, select, textarea, [contenteditable]')) return; // keep Space for the focused control
+      e.preventDefault(); // no page scroll
+      if (!this.stroke && !this.dragStart) this.spaceHeld.set(true);
+      return;
+    }
     const k = e.key.toLowerCase();
     if (k === 'escape' && (this.store.selection() || this.dragStart)) {
       this.dragStart = null; // so the pointerup of a drag in progress doesn't set it again
@@ -335,8 +406,15 @@ export class App {
     if (e.ctrlKey || e.metaKey) {
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); this.store.send({ type: 'undo' }); }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); this.store.send({ type: 'redo' }); }
+      // Ctrl/Cmd + = - 0 zoom the canvas instead of the browser page.
+      else if (k === '=' || k === '+') { e.preventDefault(); this.zoomBy(1); }
+      else if (k === '-') { e.preventDefault(); this.zoomBy(-1); }
+      else if (k === '0') { e.preventDefault(); this.fit(); }
       return;
     }
+    if (k === '+' || k === '=') { this.zoomBy(1); return; }
+    if (k === '-') { this.zoomBy(-1); return; }
+    if (k === '0') { this.fit(); return; }
     const t = this.tools.find((t) => t.key.toLowerCase() === k);
     if (t) this.tool.set(t.id);
   }

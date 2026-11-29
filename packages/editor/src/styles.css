@@ -25,9 +25,13 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 main { flex: 1; display: flex; min-height: 0; }
 .tools { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-right: 1px solid var(--line); }
-.stage { flex: 1; overflow: auto; display: grid; place-items: center; padding: 16px; }
+.stage { flex: 1; overflow: hidden; position: relative; }
+/* Centred by position, so a canvas bigger than the stage overflows evenly and zoom keeps the centre. */
+.stage canvas { position: absolute; left: 50%; top: 50%; }
 canvas { image-rendering: pixelated; cursor: crosshair; touch-action: none; box-shadow: 0 0 0 1px var(--line); }
 canvas.locked { cursor: not-allowed; }
+.stage.pan, .stage.pan canvas { cursor: grab; }
+.stage.panning, .stage.panning canvas { cursor: grabbing; }
 
 aside { width: 260px; overflow: auto; padding: 0 12px 12px; border-left: 1px solid var(--line); background: var(--panel); }
 h2 { display: flex; justify-content: space-between; align-items: center; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 16px 0 8px; }

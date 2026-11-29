@@ -3,6 +3,9 @@
   <span class="dim">{{ size() }}</span>
   <span class="status" aria-live="polite" [class.on]="store.connected()">{{ store.connected() ? 'connected' : 'reconnecting…' }}</span>
   <span class="spacer"></span>
+  <button (click)="zoomBy(-1)" [disabled]="!size()" title="Zoom out (-)" aria-label="Zoom out">−</button>
+  <button (click)="fit()" [disabled]="!size()" [attr.aria-pressed]="zoom() === null" title="Fit and centre (Ctrl+0)" [attr.aria-label]="'Fit and centre (zoom ' + zoomLevel() + '×)'">{{ zoomLevel() }}×{{ zoom() === null ? ' fit' : '' }}</button>
+  <button (click)="zoomBy(1)" [disabled]="!size()" title="Zoom in (+)" aria-label="Zoom in">+</button>
   <button (click)="save()" [disabled]="!size() || store.playing()" title="Download the document as a .json file">Save</button>
   <button (click)="exportAseprite()" [disabled]="!size() || store.playing()" title="Download a .aseprite file (opens in Aseprite and compatible tools)">Export .aseprite</button>
   <button (click)="fileInput.click()" title="Open a .json file (replaces the sprite and clears history)">Open</button>
@@ -25,11 +28,12 @@
     }
   </nav>
 
-  <section class="stage">
+  <section #stage class="stage" (wheel)="wheel($event)" [class.pan]="spaceHeld()" [class.panning]="panning()"
+    (pointerdown)="panDown($event, stage)" (pointermove)="panMove($event)" (pointerup)="panUp()" (pointercancel)="panUp()">
     <canvas #canvas aria-label="Sprite canvas"
       (pointerdown)="down($event)" (pointermove)="move($event)"
       (pointerup)="up()" (pointercancel)="up()"
-      [class.locked]="layer()?.locked"></canvas>
+      [class.locked]="layer()?.locked" [style.transform]="'translate(calc(-50% + ' + panX() + 'px), calc(-50% + ' + panY() + 'px))'"></canvas>
   </section>
 
   <aside>
@@ -52,12 +56,22 @@
 
     <h2>Canvas</h2>
     <div class="row">
-      <input #cw type="number" min="1" max="256" [value]="dims().w" aria-label="Canvas width" style="width: 4.5em"> ×
-      <input #ch type="number" min="1" max="256" [value]="dims().h" aria-label="Canvas height" style="width: 4.5em">
-      <select [value]="anchor()" (change)="anchor.set($any($event.target).value)" aria-label="Keep the art at">
-        @for (a of anchors; track a) { <option [value]="a">{{ a }}</option> }
+      <select (change)="sizeChoice.set($any($event.target).value)" aria-label="Canvas size">
+        @for (p of sizePresets; track p) { <option [value]="p" [selected]="sizeValue() === '' + p">{{ p }}×{{ p }}</option> }
+        <option value="custom" [selected]="sizeValue() === 'custom'">Custom…</option>
       </select>
-      <button class="small" (click)="resize(cw.value, ch.value)" [disabled]="!size()" title="Crop or extend every layer and frame; undoable">Resize</button>
+      <select (change)="anchor.set($any($event.target).value)" aria-label="Keep the art at">
+        @for (a of anchors; track a) { <option [value]="a" [selected]="anchor() === a">{{ a }}</option> }
+      </select>
+    </div>
+    <div class="row">
+      @if (sizeValue() === 'custom') {
+        <input #cw type="number" min="1" max="256" [value]="dims().w" aria-label="Canvas width" style="width: 4.5em"> ×
+        <input #ch type="number" min="1" max="256" [value]="dims().h" aria-label="Canvas height" style="width: 4.5em">
+        <button class="small" (click)="resize(cw.value, ch.value)" [disabled]="!size()" title="Crop or extend every layer and frame; undoable">Resize</button>
+      } @else {
+        <button class="small" (click)="resize(sizeValue(), sizeValue())" [disabled]="!size() || sizeValue() === dims().w + '' && dims().w === dims().h" title="Crop or extend every layer and frame; undoable">Resize to {{ sizeValue() }}×{{ sizeValue() }}</button>
+      }
     </div>
 
     <h2>Import image</h2>
