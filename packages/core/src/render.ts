@@ -1,0 +1,18 @@
+import { getCel, type Sprite } from './model.js';
+
+/** RGBA pixels of one frame: visible layers bottom to top, index 0 transparent. */
+export function render(sprite: Sprite, frame: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(sprite.width * sprite.height * 4);
+  const rgb = sprite.palette.colors.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+  for (const layer of sprite.layers) {
+    if (!layer.visible) continue;
+    const { pixels } = getCel(sprite, layer.id, frame).image;
+    for (let i = 0; i < pixels.length; i++) {
+      const idx = pixels[i];
+      if (idx === 0) continue;
+      const [r, g, b] = rgb[idx];
+      out.set([r, g, b, 255], i * 4);
+    }
+  }
+  return out;
+}

@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+.env*
+*.log
+.claude/settings.local.json
+packages/*/src/**/*.js
+packages/*/src/**/*.d.ts
+
+# Local working notes and agent setup (not published)
+CLAUDE.md
+draft-plan.md
+.claude/
