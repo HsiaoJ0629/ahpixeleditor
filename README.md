@@ -1,10 +1,10 @@
-# ah-pixel-editor
+# ahpixeleditor
 
 A browser pixel-art editor that Claude draws on live through [MCP](https://modelcontextprotocol.io).
 You watch every AI stroke appear, undo any AI step on its own, and recolour or edit the result
 yourself in the same document.
 
-![The editor showing a slime Claude drew on its own layer, with the AI steps in the history panel](docs/screenshot.png)
+![The editor showing a slime Claude drew on its own layer, with the AI steps in the history panel](https://raw.githubusercontent.com/HsiaoJ0629/ahpixeleditor/main/docs/screenshot.png)
 
 Inspired by [Aseprite](https://www.aseprite.org/). Not affiliated with or endorsed by it, and it
 contains none of its code.
@@ -23,29 +23,14 @@ contains none of its code.
 - Node.js 22.22 or newer
 - Claude Code (or another MCP client, e.g. Claude Desktop)
 
-## Install and build
-
-```sh
-git clone https://github.com/HsiaoJ0629/ahpixeleditor.git
-cd ahpixeleditor
-npm install
-npm run build
-```
-
-`npm run build` must have run at least once before the MCP server can start: it compiles the server
-and the editor the server serves.
-
 ## Connect it to Claude
 
-### Claude Code (in this folder)
+No install step: the server runs from npm with `npx`.
 
-The repo ships a `.mcp.json`, so starting `claude` in the repo folder offers the
-`ah-pixel-editor` server. Approve it when asked (or run `/mcp`).
-
-### Claude Code (from any folder)
+### Claude Code
 
 ```sh
-claude mcp add ah-pixel-editor -- node /absolute/path/to/ahpixeleditor/packages/server/dist/index.js
+claude mcp add ahpixeleditor -- npx -y ahpixeleditor
 ```
 
 ### Claude Desktop
@@ -55,13 +40,25 @@ Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config
 ```json
 {
   "mcpServers": {
-    "ah-pixel-editor": {
-      "command": "node",
-      "args": ["/absolute/path/to/ahpixeleditor/packages/server/dist/index.js"]
+    "ahpixeleditor": {
+      "command": "npx",
+      "args": ["-y", "ahpixeleditor"]
     }
   }
 }
 ```
+
+### From a clone of this repo
+
+```sh
+git clone https://github.com/HsiaoJ0629/ahpixeleditor.git
+cd ahpixeleditor
+npm install
+npm run build
+```
+
+The repo ships a `.mcp.json`, so starting `claude` in the repo folder offers the `ahpixeleditor`
+server (built from source). Approve it when asked, or run `/mcp`.
 
 ## Use it
 
@@ -108,9 +105,9 @@ npm run build   # core, server, editor
 - `packages/server`: MCP over stdio, plus HTTP and WebSocket on `127.0.0.1:7777`.
 - `packages/editor`: Angular + `<canvas>` editor.
 
-Design notes: [docs/design.md](docs/design.md). Plan: [ROADMAP.md](ROADMAP.md).
-Set `AH_PIXEL_PORT` to run the server on another port.
+Design notes: [docs/design.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/docs/design.md). Plan: [ROADMAP.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/ROADMAP.md).
+Set `AHPIXELEDITOR_PORT` to run the server on another port.
 
 ## Licence
 
-[MIT](LICENSE) © 2026 HsiaoJ0629. Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/LICENSE) © 2026 HsiaoJ0629. Third-party notices: [THIRD_PARTY_NOTICES.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/THIRD_PARTY_NOTICES.md).

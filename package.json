@@ -1,7 +1,7 @@
 {
-  "name": "ah-pixel-editor",
+  "name": "ahpixeleditor-workspace",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "engines": {
     "node": ">=22.22"
@@ -14,7 +14,7 @@
   "scripts": {
     "build": "npm run build --workspaces",
     "test": "vitest run",
-    "dev": "concurrently -n server,editor \"npm run dev -w @ah-pixel-editor/server\" \"npm run dev -w @ah-pixel-editor/editor\""
+    "dev": "concurrently -n server,editor \"npm run dev -w ahpixeleditor\" \"npm run dev -w @ahpixeleditor/editor\""
   },
   "devDependencies": {
     "concurrently": "^10.0.7",

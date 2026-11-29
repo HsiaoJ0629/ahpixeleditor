@@ -1,4 +1,4 @@
-import { createSprite, getCel, History, stateOf, type ServerMsg, type Transaction } from '@ah-pixel-editor/core';
+import { createSprite, getCel, History, stateOf, type ServerMsg, type Transaction } from '@ahpixeleditor/core';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Store } from './store';
 

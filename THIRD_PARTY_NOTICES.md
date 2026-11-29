@@ -3,7 +3,7 @@
 ## Adapted code
 
 None. No code in this repository is copied or adapted from another project, including Aseprite
-(which inspired the design; see [docs/design.md](docs/design.md)).
+(which inspired the design; see [docs/design.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/docs/design.md)).
 
 ## Assets
 
@@ -31,8 +31,8 @@ Apache-2.0, 0BSD). The main ones:
 | `tslib` | editor | 0BSD |
 
 The built editor (`packages/editor/dist`) bundles Angular, rxjs and tslib. `ng build` writes their
-licence texts to `packages/editor/dist/3rdpartylicenses.txt`; keep that file with any copy of the
-built editor you distribute.
+licence texts to `packages/editor/dist/3rdpartylicenses.txt` (in the npm package `ahpixeleditor`:
+`editor/3rdpartylicenses.txt`); keep that file with any copy of the built editor you distribute.
 
 Some build-only tools are under other licences (for example `lightningcss`, MPL-2.0, used while
 building CSS). They are not included in the built output.

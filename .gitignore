@@ -12,3 +12,8 @@ CLAUDE.md
 draft-plan.md
 .claude/
 .angular/
+packages/server/editor/
+packages/server/LICENSE
+packages/server/README.md
+packages/server/THIRD_PARTY_NOTICES.md
+*.tgz

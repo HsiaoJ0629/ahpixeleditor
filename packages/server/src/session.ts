@@ -1,7 +1,7 @@
 import {
   createSprite, History, revertOf, stateOf,
   type Cmd, type Entry, type Hex, type Layer, type ServerMsg, type Sprite, type State,
-} from '@ah-pixel-editor/core';
+} from '@ahpixeleditor/core';
 
 export class BusyError extends Error {
   constructor() { super('busy'); }

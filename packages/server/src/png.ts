@@ -1,4 +1,4 @@
-import { render, type Sprite } from '@ah-pixel-editor/core';
+import { render, type Sprite } from '@ahpixeleditor/core';
 import { PNG } from 'pngjs';
 
 /** Largest integer scale (<= wanted) that keeps each side <= 1024 px. */

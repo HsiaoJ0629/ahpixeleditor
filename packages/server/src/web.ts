@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import type { ClientMsg, Cmd, ServerMsg } from '@ah-pixel-editor/core';
+import type { ClientMsg, Cmd, ServerMsg } from '@ahpixeleditor/core';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Session } from './session.js';
 

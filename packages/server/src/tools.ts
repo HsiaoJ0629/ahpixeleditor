@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { getCel, type Cmd, type Entry } from '@ah-pixel-editor/core';
+import { getCel, type Cmd, type Entry } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { clampScale, encodePng } from './png.js';
@@ -24,7 +24,7 @@ const changedPixels = (e: Entry) =>
   e.undo.reduce((n, u) => n + (u.kind === 'pixels' ? u.changes.length : 0), 0);
 
 export function createMcpServer(session: Session): McpServer {
-  const server = new McpServer({ name: 'ah-pixel-editor', version: '0.1.0' });
+  const server = new McpServer({ name: 'ahpixeleditor', version: '0.1.1' });
 
   const resolveTarget = (layer?: string, frame?: number) => {
     const l = layer === undefined ? session.currentLayer() : session.findLayer(layer);

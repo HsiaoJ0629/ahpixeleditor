@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import {
   executeCmd, getCel, isDrawCmd, resolvePixels, spriteFromJson,
   type ClientMsg, type Cmd, type ServerMsg, type Sprite, type State, type Transaction, type TxSummary,
-} from '@ah-pixel-editor/core';
+} from '@ahpixeleditor/core';
 import { revealUpTo } from './logic';
 
 const nextFrame = () => new Promise<number>((r) => requestAnimationFrame(r));

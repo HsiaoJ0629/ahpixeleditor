@@ -1,4 +1,4 @@
-import { createSprite, executeCmd, getCel, type PixelPoint } from '@ah-pixel-editor/core';
+import { createSprite, executeCmd, getCel, type PixelPoint } from '@ahpixeleditor/core';
 import { describe, expect, test } from 'vitest';
 import { revealUpTo, segment, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
 

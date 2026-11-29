@@ -1,4 +1,4 @@
-# ah-pixel-editor: design
+# ahpixeleditor: design
 
 Status: Phase 0 (M0). Update this file whenever a decision changes. ROADMAP.md holds the steps;
 this file holds the reasons and the shapes other packages depend on.
@@ -274,7 +274,7 @@ type ClientMsg =
   ROADMAP wording "sends the inverse transaction from core".
 - The server replaces every `addLayer.id` in a `tx.submit` with its own, and points later commands
   in the same transaction that used the client's id at the new one.
-- Port: 7777 by default; the `AH_PIXEL_PORT` environment variable overrides it (tests use this). The
+- Port: 7777 by default; the `AHPIXELEDITOR_PORT` environment variable overrides it (tests use this). The
   allowed Origins follow the port.
 - Robustness: HTTP is reachable by any web page (only the WS upgrade checks Origin), so malformed
   URLs get 400 and handler errors 500; WS protocol errors close that socket. Neither may crash the
@@ -301,8 +301,10 @@ type ClientMsg =
 7. **One session only:** if port 7777 is taken, the server exits at startup with a message saying
    another session is already running.
 8. **Licence:** whole repo MIT, public on GitHub. No Aseprite code, comments or doc text; links only.
-   Copyright holder: HsiaoJ0629. Project/package names: `ah-pixel-editor`, `@ah-pixel-editor/core`,
-   `@ah-pixel-editor/server`, `@ah-pixel-editor/editor`.
+   Copyright holder: HsiaoJ0629. Project name: `ahpixeleditor`. Packages: the server is published
+   to npm as `ahpixeleditor` (it bundles `core` with esbuild and ships the built editor, so nothing
+   else is published); `@ahpixeleditor/core` and `@ahpixeleditor/editor` stay private; the workspace
+   root is `ahpixeleditor-workspace`.
 9. **Data model cuts:** indexed only, index 0 always transparent, one palette, sprite-sized dense
    cels with no offset, flat layers with `visible`/`locked`, 0-based numbers everywhere.
 10. **Editor copy is never optimistic:** it changes only from server messages; undo/redo arrive as

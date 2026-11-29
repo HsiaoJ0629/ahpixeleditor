@@ -1,29 +1,52 @@
 {
-  "name": "@ah-pixel-editor/server",
-  "version": "0.1.0",
-  "private": true,
+  "name": "ahpixeleditor",
+  "version": "0.1.1",
+  "description": "A pixel-art editor that Claude draws on live through MCP, with a browser editor you can watch and edit in.",
   "license": "MIT",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "bin": {
+    "ahpixeleditor": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "editor",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=22.22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HsiaoJ0629/ahpixeleditor.git",
+    "directory": "packages/server"
+  },
+  "homepage": "https://github.com/HsiaoJ0629/ahpixeleditor#readme",
+  "bugs": "https://github.com/HsiaoJ0629/ahpixeleditor/issues",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "pixel-art",
+    "sprite-editor",
+    "claude"
+  ],
   "scripts": {
-    "build": "tsc -p .",
-    "dev": "tsc -p . --watch --preserveWatchOutput",
-    "start": "node dist/index.js"
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p . --noEmit && esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:pngjs --external:ws --external:zod",
+    "dev": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:pngjs --external:ws --external:zod --watch",
+    "start": "node dist/index.js",
+    "prepack": "node prepack.mjs",
+    "postpack": "node postpack.mjs"
   },
   "dependencies": {
-    "@ah-pixel-editor/core": "0.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "pngjs": "^7.0.0",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@ahpixeleditor/core": "0.1.1",
     "@types/node": "^26.6.11",
     "@types/pngjs": "^6.0.5",
-    "@types/ws": "^8.18.2"
-  },
-  "bin": {
-    "ah-pixel-editor": "dist/index.js"
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2"
   }
 }

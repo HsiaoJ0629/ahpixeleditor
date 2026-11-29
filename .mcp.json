@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "ah-pixel-editor": {
+    "ahpixeleditor": {
       "command": "node",
       "args": ["packages/server/dist/index.js"]
     }

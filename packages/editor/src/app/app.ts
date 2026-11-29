@@ -1,5 +1,5 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, viewChild } from '@angular/core';
-import { getCel, render, type Cmd, type PixelPoint, type Point } from '@ah-pixel-editor/core';
+import { getCel, render, type Cmd, type PixelPoint, type Point } from '@ahpixeleditor/core';
 import { segment, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 

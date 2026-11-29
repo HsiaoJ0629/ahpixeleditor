@@ -1,5 +1,5 @@
 // Pure editor logic (no Angular, no DOM), so vitest can test it.
-import { resolvePixels, type Cmd, type PixelPoint, type Point, type Sprite } from '@ah-pixel-editor/core';
+import { resolvePixels, type Cmd, type PixelPoint, type Point, type Sprite } from '@ahpixeleditor/core';
 
 export const PIXEL_MS = 10;   // playback speed of AI strokes
 export const TX_CAP_MS = 1500; // decision 4: each AI transaction plays at most this long
