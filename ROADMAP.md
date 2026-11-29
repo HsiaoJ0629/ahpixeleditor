@@ -278,7 +278,7 @@ inspect a sprite with no editor open.
 
 ### 5.3 Publish
 - [x] Create the public GitHub repo and push
-- [ ] Tag `v0.1.0` with release notes
+- [x] Tag `v0.1.0` with release notes
 - [ ] Optional: publish `packages/server` to npm so people can add it with `npx`
 
 **Done when:** M5 reached.
