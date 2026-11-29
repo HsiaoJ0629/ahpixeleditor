@@ -1,5 +1,5 @@
 // WebSocket protocol shared by server and editor (design.md §5).
-import type { Cmd } from './commands.js';
+import type { Cmd, Rect } from './commands.js';
 import type { Author, History, Transaction } from './history.js';
 import type { Sprite } from './model.js';
 
@@ -11,7 +11,8 @@ export interface SpriteJson extends Omit<Sprite, 'cels'> {
   cels: { layerId: string; frame: number; pixels: string }[]; // base64 of the Uint8Array
 }
 export interface TxSummary { id: number; label: string; author: Author }
-export interface State { version: number; sprite: SpriteJson; history: TxSummary[]; canRedo: boolean }
+/** selection: the user's rectangle; AI drawing is clipped to it. Session state, not an undo step. */
+export interface State { version: number; sprite: SpriteJson; history: TxSummary[]; canRedo: boolean; selection: Rect | null }
 
 export type ServerMsg =
   | { type: 'snapshot'; state: State }
@@ -19,13 +20,15 @@ export type ServerMsg =
   | { type: 'tx.undone'; txId: number; state: State }
   | { type: 'tx.redone'; txId: number; state: State }
   | { type: 'lock.denied' }
+  | { type: 'selection'; rect: Rect | null }
   | { type: 'error'; message: string };
 
 export type ClientMsg =
   | { type: 'tx.submit'; label: string; cmds: Cmd[] }
   | { type: 'undo' } | { type: 'redo' }
   | { type: 'revert.lastAi' }
-  | { type: 'lock' } | { type: 'unlock' };
+  | { type: 'lock' } | { type: 'unlock' }
+  | { type: 'select'; rect: Rect | null };
 
 export function spriteToJson(s: Sprite): SpriteJson {
   return {
@@ -52,11 +55,12 @@ export function spriteFromJson(j: SpriteJson): Sprite {
   };
 }
 
-export function stateOf(version: number, history: History): State {
+export function stateOf(version: number, history: History, selection: Rect | null = null): State {
   return {
     version,
     sprite: spriteToJson(history.sprite),
     history: history.entries().map(({ tx }) => ({ id: tx.id, label: tx.label, author: tx.author })),
     canRedo: history.canRedo(),
+    selection,
   };
 }

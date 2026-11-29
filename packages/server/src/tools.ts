@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { getCel, type Cmd, type Entry } from '@ahpixeleditor/core';
+import { getCel, isDrawCmd, type Cmd, type Entry } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { clampScale, encodePng } from './png.js';
@@ -41,9 +41,15 @@ export function createMcpServer(session: Session): McpServer {
       if (e instanceof BusyError) return { ...text('busy'), isError: true };
       throw e;
     }
-    const entry = session.apply(label, 'ai', build());
+    const sel = session.selection, cmds = build();
+    if (sel && cmds.some((c) => c.type === 'setPalette' || c.type === 'setPaletteColor')) {
+      return { ...text('the user has selected an area, so palette changes (which recolour the whole sprite) are not allowed'), isError: true };
+    }
+    // The user's selection limits every AI drawing command; pixels outside it are skipped.
+    const entry = session.apply(label, 'ai', cmds.map((c) => (sel && isDrawCmd(c) ? { ...c, clip: sel } : c)));
     after?.(entry);
-    return text(`ok: ${label} (${changedPixels(entry)} pixels changed)`);
+    const where = sel ? `, limited to the user's selection ${sel.x},${sel.y} ${sel.w}x${sel.h}` : '';
+    return text(`ok: ${label} (${changedPixels(entry)} pixels changed${where})`);
   };
 
   server.registerTool('create_sprite', {
@@ -56,13 +62,13 @@ export function createMcpServer(session: Session): McpServer {
   });
 
   server.registerTool('get_sprite_info', {
-    description: 'Size, palette, layers, frames, current layer/frame and history length.',
+    description: 'Size, palette, layers, frames, current layer/frame, history length, and the user selection (if set, AI drawing only changes pixels inside it).',
   }, async () => {
     const s = session.sprite;
     return text(JSON.stringify({
       width: s.width, height: s.height, palette: s.palette.colors, layers: s.layers, frames: s.frames,
       currentLayer: session.currentLayer().id, currentFrame: session.currentFrame(),
-      historyLength: session.history.entries().length,
+      historyLength: session.history.entries().length, selection: session.selection,
     }));
   });
 

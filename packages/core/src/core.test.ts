@@ -303,3 +303,16 @@ describe('revertOf', () => {
     expect(revertOf(ai2, s)).toBeNull();
   });
 });
+
+describe('clip (the user selection for AI calls)', () => {
+  test('drawing skips pixels outside the clip; fill stops at its edge', () => {
+    const s = createSprite(4, 3);
+    const clip = { x: 1, y: 0, w: 2, h: 2 };
+    executeCmd(s, { type: 'rect', layerId: L, frame: 0, x: 0, y: 0, w: 4, h: 3, index: 1, filled: true, clip });
+    expect(grid(s)).toEqual(['0110', '0110', '0000']);
+    executeCmd(s, { type: 'fill', layerId: L, frame: 0, x: 0, y: 2, index: 2, clip: { x: 0, y: 1, w: 2, h: 2 } });
+    expect(grid(s)).toEqual(['0110', '2110', '2200']); // 0-region continues right and up, but the clip walls it in
+    expect(resolvePixels(s, { type: 'fill', layerId: L, frame: 0, x: 3, y: 2, index: 3, clip })).toEqual([]); // start outside
+    expect(() => executeCmd(s, { type: 'setPixels', layerId: L, frame: 0, points: [], clip: { x: 0, y: 0, w: 0, h: 1 } })).toThrow(/clip w/);
+  });
+});

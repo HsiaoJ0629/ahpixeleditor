@@ -1,9 +1,9 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, viewChild } from '@angular/core';
-import { getCel, render, type Cmd, type PixelPoint, type Point } from '@ahpixeleditor/core';
+import { getCel, render, type Cmd, type PixelPoint, type Point, type Rect } from '@ahpixeleditor/core';
 import { segment, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 
-type Tool = 'pencil' | 'eraser' | 'fill' | 'picker';
+type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
 
 @Component({
   selector: 'app-root',
@@ -15,6 +15,7 @@ export class App {
     { id: 'eraser', label: 'Eraser', key: 'E' },
     { id: 'fill', label: 'Fill', key: 'G' },
     { id: 'picker', label: 'Picker', key: 'I' },
+    { id: 'select', label: 'Select AI area', key: 'M' },
   ];
   readonly tool = signal<Tool>('pencil');
   readonly colorIndex = signal(1);
@@ -24,6 +25,8 @@ export class App {
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private stroke: { last: Point; points: PixelPoint[] } | null = null;
+  private dragStart: Point | null = null;
+  readonly dragRect = signal<Rect | null>(null); // selection being dragged, before the server has it
   private wantNewLayer = false;
   private off: OffscreenCanvas | null = null;
   readonly hasAi = computed(() => this.store.history().some((h) => h.author === 'ai'));
@@ -55,7 +58,7 @@ export class App {
     store.connect();
     effect(() => {
       this.store.tick();
-      this.draw(this.frame(), this.preview());
+      this.draw(this.frame(), this.preview(), this.dragRect() ?? this.store.selection());
     });
     effect(() => {
       // Keep the colour index inside the palette.
@@ -66,7 +69,7 @@ export class App {
 
   // ---- canvas
 
-  private draw(frame: number, preview: PixelPoint[]): void {
+  private draw(frame: number, preview: PixelPoint[], sel: Rect | null): void {
     const s = this.store.sprite;
     const canvas = this.canvas().nativeElement;
     if (!s) return;
@@ -103,6 +106,17 @@ export class App {
       for (let y = 0; y <= h; y += z) { ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); }
       ctx.stroke();
     }
+
+    if (sel) {
+      ctx.lineWidth = 2;
+      for (const [color, offset] of [['#000', 0], ['#fff', 4]] as const) {
+        ctx.strokeStyle = color;
+        ctx.setLineDash([4, 4]);
+        ctx.lineDashOffset = offset;
+        ctx.strokeRect(sel.x * z + 1, sel.y * z + 1, sel.w * z - 2, sel.h * z - 2);
+      }
+      ctx.setLineDash([]);
+    }
   }
 
   private cell(e: PointerEvent): Point {
@@ -116,6 +130,12 @@ export class App {
     if (!s || !layer || e.button !== 0) return;
     const p = this.cell(e), frame = this.frame();
     const tool = this.tool();
+    if (tool === 'select') {
+      (e.target as Element).setPointerCapture(e.pointerId);
+      this.dragStart = p;
+      this.dragRect.set(rectOf(p, p));
+      return;
+    }
     if (tool === 'picker') {
       const img = getCel(s, layer.id, frame).image;
       if (p.x >= 0 && p.y >= 0 && p.x < s.width && p.y < s.height) this.colorIndex.set(img.pixels[p.y * s.width + p.x]);
@@ -135,6 +155,7 @@ export class App {
 
   move(e: PointerEvent): void {
     const s = this.store.sprite, layer = this.layer();
+    if (this.dragStart && s) { this.dragRect.set(rectOf(this.dragStart, this.cell(e))); return; }
     if (!this.stroke || !s || !layer) return;
     const p = this.cell(e);
     if (p.x === this.stroke.last.x && p.y === this.stroke.last.y) return;
@@ -144,6 +165,13 @@ export class App {
   }
 
   up(): void {
+    const drag = this.dragRect();
+    if (this.dragStart) {
+      this.dragStart = null;
+      this.dragRect.set(null);
+      this.store.send({ type: 'select', rect: drag }); // the server clamps it to the sprite
+      return;
+    }
     const layer = this.layer();
     if (!this.stroke || !layer) return;
     const { points } = this.stroke;
@@ -182,10 +210,18 @@ export class App {
     this.frameSel.set(this.frames().length);
   }
 
+  clearSelection(): void { this.store.send({ type: 'select', rect: null }); }
+
   @HostListener('window:keydown', ['$event'])
   key(e: KeyboardEvent): void {
     if ((e.target as Element).closest('input') || e.altKey) return;
     const k = e.key.toLowerCase();
+    if (k === 'escape' && (this.store.selection() || this.dragStart)) {
+      this.dragStart = null; // so the pointerup of a drag in progress doesn't set it again
+      this.dragRect.set(null);
+      this.clearSelection();
+      return;
+    }
     if (e.ctrlKey || e.metaKey) {
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); this.store.send({ type: 'undo' }); }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); this.store.send({ type: 'redo' }); }
@@ -194,4 +230,9 @@ export class App {
     const t = this.tools.find((t) => t.key.toLowerCase() === k);
     if (t) this.tool.set(t.id);
   }
+}
+
+/** Rectangle covering both cells, inclusive. */
+function rectOf(a: Point, b: Point): Rect {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1 };
 }

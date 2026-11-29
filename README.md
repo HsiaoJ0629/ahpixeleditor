@@ -17,6 +17,8 @@ contains none of its code.
 - One shared undo history for you and the AI. Each AI tool call is one undo step.
 - "Revert last AI step" removes the AI's last change but keeps your edits on top of it.
 - While you draw a stroke, AI calls wait (up to 5 s) so the two never collide.
+- Select an area (`M`) to limit the AI to it: its drawing only changes pixels inside the selection,
+  and palette changes are refused until you clear it (`Esc`).
 
 ## Requirements
 
@@ -76,8 +78,8 @@ server (built from source). Approve it when asked, or run `/mcp`.
    > Create a 32×32 sprite with a 16-colour palette and draw a slime on its own layer.
    > Check render_preview and fix mistakes.
 
-Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `Ctrl+Z` undo, `Ctrl+Y` or
-`Ctrl+Shift+Z` redo (`Cmd` on macOS).
+Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `M` select AI area, `Esc` clear it,
+`Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo (`Cmd` on macOS).
 
 Only one session can run at a time (it uses port 7777). The document lives in the server's memory
 and is lost when the Claude session ends; use `export_png` to keep a result.
@@ -102,8 +104,7 @@ drew the result: `create_sprite(88, 123, palette)`, `add_layer("ninja")`, and 11
 `draw_pixel_map` calls of 12 rows each, so the editor played it back top to bottom and each band is
 one undo step.
 
-The image-to-grid step is not built in yet; an import tool is planned
-([ROADMAP.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/ROADMAP.md), "Import image → pixel art").
+The image-to-grid step is not built in yet; an import tool is planned.
 
 ## MCP tools
 
@@ -136,7 +137,7 @@ npm run build   # core, server, editor
 - `packages/server`: MCP over stdio, plus HTTP and WebSocket on `127.0.0.1:7777`.
 - `packages/editor`: Angular + `<canvas>` editor.
 
-Design notes: [docs/design.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/docs/design.md). Plan: [ROADMAP.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/ROADMAP.md).
+Design notes: [docs/design.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/docs/design.md).
 Set `AHPIXELEDITOR_PORT` to run the server on another port.
 
 ## Licence

@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import {
   executeCmd, getCel, isDrawCmd, resolvePixels, spriteFromJson,
-  type ClientMsg, type Cmd, type ServerMsg, type Sprite, type State, type Transaction, type TxSummary,
+  type ClientMsg, type Cmd, type Rect, type ServerMsg, type Sprite, type State, type Transaction, type TxSummary,
 } from '@ahpixeleditor/core';
 import { revealUpTo } from './logic';
 
@@ -19,6 +19,8 @@ export class Store {
   readonly connected = signal(false);
   readonly playing = signal(false);
   readonly error = signal<string | null>(null);
+  /** The user's selection, as the server has it; AI drawing is limited to it. */
+  readonly selection = signal<Rect | null>(null);
   /** Called after a transaction is fully applied locally (used to clear previews, select new layers). */
   onApplied: (tx: Transaction) => void = () => {};
   onReset: () => void = () => {};
@@ -69,6 +71,9 @@ export class Store {
         this.queue.push(msg.tx);
         void this.play();
         break;
+      case 'selection':
+        this.selection.set(msg.rect);
+        break;
       case 'lock.denied':
         this.error.set('someone else is drawing');
         break;
@@ -88,6 +93,7 @@ export class Store {
     this.sprite = spriteFromJson(state.sprite);
     this.history.set(state.history);
     this.canRedo.set(state.canRedo);
+    this.selection.set(state.selection ?? null);
     this.onReset();
     this.tick.update((n) => n + 1);
   }

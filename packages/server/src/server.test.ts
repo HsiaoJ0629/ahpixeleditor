@@ -138,6 +138,27 @@ describe('MCP tools', () => {
     expect(session.history.entries()).toHaveLength(0);
   });
 
+  test('the user selection clips AI drawing and blocks palette changes', async () => {
+    const { session, call } = await connect();
+    await call('create_sprite', { width: 4, height: 2 });
+    const msgs: ServerMsg[] = [];
+    session.onMessage((m) => msgs.push(m));
+    session.setSelection({ x: -3, y: 1, w: 5, h: 9 }); // clamped to the sprite
+    expect(session.selection).toEqual({ x: 0, y: 1, w: 2, h: 1 });
+    expect(msgs).toEqual([{ type: 'selection', rect: { x: 0, y: 1, w: 2, h: 1 } }]);
+    expect(JSON.parse((await call('get_sprite_info')).text).selection).toEqual({ x: 0, y: 1, w: 2, h: 1 });
+    expect((await call('rect', { x: 0, y: 0, w: 4, h: 2, index: 1, filled: true })).text).toMatch(/2 pixels changed, limited to the user's selection/);
+    expect([row(session, 0), row(session, 1)]).toEqual(['0000', '1100']);
+    expect((await call('set_palette_color', { index: 1, color: '#123456' })).isError).toBe(true);
+    expect(session.history.entries()).toHaveLength(1);
+    session.setSelection(null);
+    await call('rect', { x: 0, y: 0, w: 4, h: 2, index: 2, filled: true });
+    expect([row(session, 0), row(session, 1)]).toEqual(['2222', '2222']);
+    session.setSelection({ x: 1, y: 1, w: 1, h: 1 });
+    await call('create_sprite', { width: 8, height: 8 });
+    expect(session.state().selection).toBeNull(); // a new sprite clears it
+  });
+
   test('drawing on a locked layer is an MCP error', async () => {
     const { session, call } = await connect();
     session.apply('lock', 'user', [{ type: 'setLayerProps', layerId: 'L1', locked: true }]);
@@ -212,6 +233,20 @@ describe('WebSocket and HTTP', () => {
 
     await call('create_sprite', { width: 2, height: 2 });
     expect(await c.next()).toMatchObject({ type: 'snapshot', state: { version: v0 + 6, history: [] } });
+  });
+
+  test('select: valid rects reach every editor, bad ones are errors and change nothing', async () => {
+    const { session, port } = await web();
+    const a = client(port), b = client(port);
+    await Promise.all([a.open, b.open]);
+    await a.next(); await b.next(); // snapshots
+    a.send({ type: 'select', rect: { x: 1, y: 2, w: 3, h: 4 } });
+    for (const c of [a, b]) expect(await c.next()).toEqual({ type: 'selection', rect: { x: 1, y: 2, w: 3, h: 4 } });
+    for (const rect of [{ x: 0.5, y: 0, w: 1, h: 1 }, 'x']) {
+      a.send({ type: 'select', rect });
+      expect((await a.next()).type).toBe('error');
+    }
+    expect(session.selection).toEqual({ x: 1, y: 2, w: 3, h: 4 });
   });
 
   test('bad submits return error; addLayer ids are overwritten by the server', async () => {

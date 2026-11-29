@@ -7,6 +7,7 @@
   <button (click)="store.send({ type: 'redo' })" [disabled]="!store.canRedo()" title="Ctrl+Y">Redo</button>
   <button (click)="store.send({ type: 'revert.lastAi' })" [disabled]="!hasAi()" title="Undo only the AI's last pixels, keeping your edits">Revert last AI step</button>
   <button (click)="store.skipAnimation()" [disabled]="!store.playing()">Skip animation</button>
+  <button (click)="clearSelection()" [disabled]="!store.selection()" title="Esc: let the AI draw anywhere again">Clear AI area</button>
 </header>
 
 @if (store.error(); as err) {

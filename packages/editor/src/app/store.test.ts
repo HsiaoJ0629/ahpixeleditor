@@ -93,3 +93,12 @@ test('user transactions apply at once; errors are shown', async () => {
   ws.recv({ type: 'error', message: 'layer L1 is locked' });
   expect(store.error()).toBe('layer L1 is locked');
 });
+
+test('selection follows the server', () => {
+  const { store, ws } = setup();
+  expect(store.selection()).toBeNull();
+  ws.recv({ type: 'selection', rect: { x: 1, y: 1, w: 2, h: 2 } });
+  expect(store.selection()).toEqual({ x: 1, y: 1, w: 2, h: 2 });
+  ws.recv({ type: 'snapshot', state: stateOf(1, new History(createSprite(8, 8))) });
+  expect(store.selection()).toBeNull();
+});

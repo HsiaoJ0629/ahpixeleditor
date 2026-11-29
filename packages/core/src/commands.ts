@@ -5,6 +5,7 @@ import {
 
 export type Point = { x: number; y: number };
 export type PixelPoint = Point & { index: number };
+export type Rect = { x: number; y: number; w: number; h: number };
 
 export type Cmd =
   | { type: 'setPixels'; layerId: string; frame: number; points: PixelPoint[] }
@@ -18,7 +19,8 @@ export type Cmd =
   | { type: 'addFrame'; duration: number; copy: boolean }
   | { type: 'setLayerProps'; layerId: string; name?: string; visible?: boolean; locked?: boolean };
 
-export type DrawCmd = Extract<Cmd, { layerId: string; frame: number; type: 'setPixels' | 'pixelMap' | 'line' | 'rect' | 'fill' }>;
+export type DrawCmd = Extract<Cmd, { layerId: string; frame: number; type: 'setPixels' | 'pixelMap' | 'line' | 'rect' | 'fill' }>
+  & { clip?: Rect }; // optional: pixels outside it are skipped (the user's selection, for AI calls)
 
 export type PixelChange = { x: number; y: number; before: number; after: number };
 export type PixelUndo = { layerId: string; frame: number; changes: PixelChange[] };
@@ -41,10 +43,14 @@ export function resolvePixels(sprite: Sprite, cmd: Cmd): PixelPoint[] {
   if (!isDrawCmd(cmd)) return [];
   const img = getCel(sprite, cmd.layerId, cmd.frame).image;
   const out: PixelPoint[] = [];
+  const c = cmd.clip;
+  if (c) { checkInt(c.x, 'clip x'); checkInt(c.y, 'clip y'); checkInt(c.w, 'clip w', 1); checkInt(c.h, 'clip h', 1); }
+  const inside = (x: number, y: number) =>
+    inBounds(img, x, y) && (!c || (x >= c.x && y >= c.y && x < c.x + c.w && y < c.y + c.h));
   const put = (x: number, y: number, index: number) => {
     checkInt(x, 'x'); checkInt(y, 'y');
     checkIndex(sprite, index); // even off-canvas: a bad index is an error, not a skip
-    if (inBounds(img, x, y)) out.push({ x, y, index });
+    if (inside(x, y)) out.push({ x, y, index });
   };
 
   switch (cmd.type) {
@@ -95,14 +101,14 @@ export function resolvePixels(sprite: Sprite, cmd: Cmd): PixelPoint[] {
     case 'fill': {
       checkIndex(sprite, cmd.index);
       checkInt(cmd.x, 'x'); checkInt(cmd.y, 'y');
-      if (!inBounds(img, cmd.x, cmd.y)) break;
+      if (!inside(cmd.x, cmd.y)) break;
       const target = img.pixels[cmd.y * img.width + cmd.x];
       if (target === cmd.index) break;
       const seen = new Uint8Array(img.pixels.length);
       const stack: Point[] = [{ x: cmd.x, y: cmd.y }];
       while (stack.length) {
         const p = stack.pop()!;
-        if (!inBounds(img, p.x, p.y)) continue;
+        if (!inside(p.x, p.y)) continue; // the clip edge stops the fill like a wall
         const i = p.y * img.width + p.x;
         if (seen[i] || img.pixels[i] !== target) continue;
         seen[i] = 1;

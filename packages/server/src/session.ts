@@ -1,6 +1,6 @@
 import {
-  createSprite, History, revertOf, stateOf,
-  type Cmd, type Entry, type Hex, type Layer, type ServerMsg, type Sprite, type State,
+  checkInt, createSprite, History, revertOf, stateOf,
+  type Cmd, type Entry, type Hex, type Layer, type Rect, type ServerMsg, type Sprite, type State,
 } from '@ahpixeleditor/core';
 
 export class BusyError extends Error {
@@ -15,6 +15,8 @@ export class Session {
   private layerSeq = 1;
   private curLayerId = 'L1';
   private curFrame = 0;
+  /** The user's selection; AI drawing is clipped to it. Not part of the document or history. */
+  selection: Rect | null = null;
   private lockHolder: unknown = null;
   private unlockWaiters: (() => void)[] = [];
   private listeners = new Set<(msg: ServerMsg) => void>();
@@ -32,7 +34,20 @@ export class Session {
   }
   private emit(msg: ServerMsg): void { this.listeners.forEach((fn) => fn(msg)); }
 
-  state(): State { return stateOf(this.version, this.history); }
+  state(): State { return stateOf(this.version, this.history, this.selection); }
+
+  /** Set by the user only. Clamped to the sprite; null, or no overlap with the sprite, clears it. */
+  setSelection(rect: Rect | null): void {
+    let sel: Rect | null = null;
+    if (rect) {
+      for (const k of ['x', 'y', 'w', 'h'] as const) checkInt(rect[k], `selection ${k}`);
+      const x0 = Math.max(0, rect.x), y0 = Math.max(0, rect.y);
+      const x1 = Math.min(this.sprite.width, rect.x + rect.w), y1 = Math.min(this.sprite.height, rect.y + rect.h);
+      if (x1 > x0 && y1 > y0) sel = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    this.selection = sel;
+    this.emit({ type: 'selection', rect: sel });
+  }
 
   // ---- document reset (deliberate exception: not a command, not undoable)
   createSprite(width: number, height: number, palette?: Hex[]): void {
@@ -45,6 +60,7 @@ export class Session {
     this.layerSeq = 1;
     this.curLayerId = sprite.layers[0].id;
     this.curFrame = 0;
+    this.selection = null; // the size may have changed
   }
 
   newLayerId(): string { return `L${++this.layerSeq}`; }

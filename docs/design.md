@@ -1,6 +1,6 @@
 # ahpixeleditor: design
 
-Status: Phase 0 (M0). Update this file whenever a decision changes. ROADMAP.md holds the steps;
+Status: Phase 0 (M0). Update this file whenever a decision changes. The roadmap (kept locally, not in the repo) holds the steps;
 this file holds the reasons and the shapes other packages depend on.
 
 Inspired by Aseprite. Everything here is described in our own words; Aseprite files are linked,
@@ -239,7 +239,7 @@ interface SpriteJson extends Omit<Sprite, 'cels'> {
   cels: { layerId: string; frame: number; pixels: string }[]; // pixels = base64 of the Uint8Array
 }
 interface TxSummary { id: number; label: string; author: Author }
-interface State { version: number; sprite: SpriteJson; history: TxSummary[]; canRedo: boolean }
+interface State { version: number; sprite: SpriteJson; history: TxSummary[]; canRedo: boolean; selection: Rect | null }
 
 // server -> editor
 type ServerMsg =
@@ -247,6 +247,7 @@ type ServerMsg =
   | { type: 'tx.applied'; version: number; tx: Transaction }
   | { type: 'tx.undone'; txId: number; state: State }
   | { type: 'tx.redone'; txId: number; state: State }
+  | { type: 'selection'; rect: Rect | null }                // the user's AI area changed (decision 12)
   | { type: 'lock.denied' }                                  // someone else holds the lock (only one editor should, but be safe)
   | { type: 'error'; message: string };                      // e.g. a submit was rejected
 
@@ -255,11 +256,12 @@ type ClientMsg =
   | { type: 'tx.submit'; label: string; cmds: Cmd[] }
   | { type: 'undo' } | { type: 'redo' }
   | { type: 'revert.lastAi' }
-  | { type: 'lock' } | { type: 'unlock' };
+  | { type: 'lock' } | { type: 'unlock' }
+  | { type: 'select'; rect: Rect | null };                  // null clears; the server clamps it to the sprite
 ```
 
 - Messages that change the document carry a version (`tx.applied.version`, or `state.version` in
-  `snapshot` / `tx.undone` / `tx.redone`); `lock.denied` and `error` carry none.
+  `snapshot` / `tx.undone` / `tx.redone`); `selection`, `lock.denied` and `error` carry none.
 - `version` goes up by one on every change (apply, undo, redo, create). The editor applies a
   `tx.applied` only if `version` is its own + 1; on any gap it drops the connection and reconnects,
   which gets it a fresh snapshot.
@@ -312,6 +314,13 @@ type ClientMsg =
 11. **TypeScript 6.0 repo-wide:** Angular 22's compiler supports only TypeScript `>=6.0 <6.1`, so the
     whole workspace pins `typescript ~6.0` (one compiler, no hoisting clashes). Revisit when Angular
     supports 7.
+12. **AI area (selection):** the user can select one rectangle; the AI may only change pixels inside
+    it. The server holds it as session state (like the current layer: not a command, not an undo
+    step, cleared by `create_sprite`) and sends it in `State.selection` and `{type:'selection'}`;
+    the editor sets it with `{type:'select', rect}` (server clamps it to the sprite). Every AI draw
+    command gets `clip: selection`, which `resolvePixels` honours (fill treats the edge as a wall),
+    so playback, undo and revert need no changes. Palette tools are refused while a selection is
+    set, since recolouring changes pixels outside it. User drawing is never clipped.
 
 ## 7. Editor (`packages/editor`)
 

@@ -101,6 +101,7 @@ export function startWeb(session: Session, { port, host = '127.0.0.1', editorDir
       case 'revert.lastAi': session.revertLastAi(); break;
       case 'lock': if (!session.lock(ws)) send(ws, { type: 'lock.denied' }); break;
       case 'unlock': session.unlock(ws); break;
+      case 'select': session.setSelection(msg.rect ?? null); break;
       default: throw new Error(`unknown message type ${JSON.stringify((msg as { type?: unknown })?.type)}`);
     }
   }
