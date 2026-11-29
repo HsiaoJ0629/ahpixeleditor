@@ -134,69 +134,69 @@ reverses it (design.md §3). Undo data holds only what is needed to undo (for pi
 ## Phase 2 — MCP server (`packages/server`)
 
 ### 2.1 Process
-- [ ] Node entry point; MCP over stdio with `@modelcontextprotocol/sdk`
-- [ ] Holds the one authoritative `Sprite` + `History` in memory
-- [ ] Tracks the current layer and frame (used by drawing tools when no layer is given)
-- [ ] All logs go to stderr
+- [x] Node entry point; MCP over stdio with `@modelcontextprotocol/sdk`
+- [x] Holds the one authoritative `Sprite` + `History` in memory
+- [x] Tracks the current layer and frame (used by drawing tools when no layer is given)
+- [x] All logs go to stderr
 
 ### 2.2 MCP tools
 Every tool that changes the sprite runs as exactly one transaction with `author: 'ai'`
 and a readable label (e.g. `"rect 4,4 12x12 #3"`).
 
 Document
-- [ ] `create_sprite(width, height, palette?)` — replaces the current sprite, clears history (deliberate exception to the command rule, design.md §4)
-- [ ] `get_sprite_info` — size, palette, layers, frames, current layer/frame
+- [x] `create_sprite(width, height, palette?)` — replaces the current sprite, clears history (deliberate exception to the command rule, design.md §4)
+- [x] `get_sprite_info` — size, palette, layers, frames, current layer/frame
 
 Palette
-- [ ] `set_palette(colors)`
-- [ ] `set_palette_color(index, color)`
+- [x] `set_palette(colors)`
+- [x] `set_palette_color(index, color)`
 
 Drawing (optional `layer`, `frame`; defaults to current)
-- [ ] `draw_pixel_map(x, y, rows, legend)` — main tool for drawing shapes
-- [ ] `draw_pixels(points)`
-- [ ] `line(x1, y1, x2, y2, index)`
-- [ ] `rect(x, y, w, h, index, filled?)`
-- [ ] `fill(x, y, index)`
+- [x] `draw_pixel_map(x, y, rows, legend)` — main tool for drawing shapes
+- [x] `draw_pixels(points)`
+- [x] `line(x1, y1, x2, y2, index)`
+- [x] `rect(x, y, w, h, index, filled?)`
+- [x] `fill(x, y, index)`
 
 Structure
-- [ ] `add_layer(name)`, `select_layer(id | name)`
-- [ ] `add_frame(duration?, copy?)` (default empty), `select_frame(index)`
+- [x] `add_layer(name)`, `select_layer(id | name)`
+- [x] `add_frame(duration?, copy?)` (default empty), `select_frame(index)`
 
 Reading
-- [ ] `get_pixels(layer?, frame?)` — char grid + legend, so Claude can read it back as text
-- [ ] `render_preview(scale?)` — scaled PNG (pngjs) returned as an MCP image
+- [x] `get_pixels(layer?, frame?)` — char grid + legend, so Claude can read it back as text
+- [x] `render_preview(scale?)` — scaled PNG (pngjs) returned as an MCP image
 
 History and output
-- [ ] `undo` — undoes the last transaction (adds no transaction; deliberate exception, design.md §4)
-- [ ] `export_png(path, scale?)` — writes a PNG to disk
+- [x] `undo` — undoes the last transaction (adds no transaction; deliberate exception, design.md §4)
+- [x] `export_png(path, scale?)` — writes a PNG to disk
 
 Input checks on every tool: indices inside the palette, coordinates are integers,
 hex colours valid, grid rows the same length. Bad input returns a clear error, not a crash.
 
 ### 2.3 WebSocket (port 7777)
-- [ ] On connect: send a full snapshot (sprite + history labels)
-- [ ] Server → editor: `tx.applied` (with the commands), `tx.undone` / `tx.redone` (with the full new state), `error`, `lock.denied`; messages that change the document carry a version (design.md §5)
-- [ ] Editor → server: `tx.submit` (user transaction), `undo`, `redo`, `revert.lastAi`, `lock`, `unlock`
-- [ ] Server applies user transactions to the authoritative sprite, then broadcasts them
-- [ ] If port 7777 is taken, exit at startup with "another session is already running" (decision 7)
-- [ ] Serve the built editor (`packages/editor/dist`) over HTTP on the same port (decision 6)
-- [ ] Listen on `127.0.0.1` only; reject WS upgrades whose `Origin` is not `http://localhost:7777` or `http://127.0.0.1:7777`
-- [ ] Overwrite client-supplied `addLayer.id` in `tx.submit` with a server id
+- [x] On connect: send a full snapshot (sprite + history labels)
+- [x] Server → editor: `tx.applied` (with the commands), `tx.undone` / `tx.redone` (with the full new state), `error`, `lock.denied`; messages that change the document carry a version (design.md §5)
+- [x] Editor → server: `tx.submit` (user transaction), `undo`, `redo`, `revert.lastAi`, `lock`, `unlock`
+- [x] Server applies user transactions to the authoritative sprite, then broadcasts them
+- [x] If port 7777 is taken, exit at startup with "another session is already running" (decision 7)
+- [x] Serve the built editor (`packages/editor/dist`) over HTTP on the same port (decision 6)
+- [x] Listen on `127.0.0.1` only; reject WS upgrades whose `Origin` is not `http://localhost:7777` or `http://127.0.0.1:7777`
+- [x] Overwrite client-supplied `addLayer.id` in `tx.submit` with a server id
 
 ### 2.4 Lock
-- [ ] Editor sends `lock` when the user starts a stroke and `unlock` when it ends
-- [ ] While locked, AI tool calls wait up to 5 s, then return `"busy"`
-- [ ] Lock is released automatically if the editor disconnects
+- [x] Editor sends `lock` when the user starts a stroke and `unlock` when it ends
+- [x] While locked, AI tool calls wait up to 5 s, then return `"busy"`
+- [x] Lock is released automatically if the editor disconnects
 
 ### 2.5 Tests
-- [ ] Each tool called through an MCP client in-process; check the resulting sprite
-- [ ] One tool call adds exactly one history entry
-- [ ] `render_preview` returns a valid PNG of the expected size
-- [ ] WebSocket: a fake client gets the snapshot, then each transaction
-- [ ] Lock: AI call during a user lock waits, then returns `"busy"` after 5 s
-- [ ] Second server on a taken port exits with the clear message
-- [ ] `GET /` serves the editor's `index.html`
-- [ ] WS upgrade with a foreign or missing `Origin` is rejected; one with `http://localhost:7777` is accepted
+- [x] Each tool called through an MCP client in-process; check the resulting sprite
+- [x] One tool call adds exactly one history entry
+- [x] `render_preview` returns a valid PNG of the expected size
+- [x] WebSocket: a fake client gets the snapshot, then each transaction
+- [x] Lock: AI call during a user lock waits, then returns `"busy"` after 5 s
+- [x] Second server on a taken port exits with the clear message
+- [x] `GET /` serves the editor's `index.html`
+- [x] WS upgrade with a foreign or missing `Origin` is rejected; one with `http://localhost:7777` is accepted
 
 **Done when:** M2 reached; Claude (via MCP Inspector or Claude Code) can create and
 inspect a sprite with no editor open.

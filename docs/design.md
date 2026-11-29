@@ -272,6 +272,13 @@ type ClientMsg =
   ROADMAP wording "with the commands".
 - Revert runs on the server (it needs the undo data, which only the server has). Changed from the old
   ROADMAP wording "sends the inverse transaction from core".
+- The server replaces every `addLayer.id` in a `tx.submit` with its own, and points later commands
+  in the same transaction that used the client's id at the new one.
+- Port: 7777 by default; the `AH_PIXEL_PORT` environment variable overrides it (tests use this). The
+  allowed Origins follow the port.
+- Robustness: HTTP is reachable by any web page (only the WS upgrade checks Origin), so malformed
+  URLs get 400 and handler errors 500; WS protocol errors close that socket. Neither may crash the
+  process, since the document lives only in memory.
 - Lock: the editor sends `lock` on stroke start and `unlock` on stroke end; a single click (fill,
   palette edit) needs no lock. The server releases the lock when that socket closes.
 

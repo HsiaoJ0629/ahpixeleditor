@@ -1,0 +1,62 @@
+// WebSocket protocol shared by server and editor (design.md §5).
+import type { Cmd } from './commands.js';
+import type { Author, History, Transaction } from './history.js';
+import type { Sprite } from './model.js';
+
+// Present in Node >= 16 and every browser; core's lib has no DOM types.
+declare function btoa(s: string): string;
+declare function atob(s: string): string;
+
+export interface SpriteJson extends Omit<Sprite, 'cels'> {
+  cels: { layerId: string; frame: number; pixels: string }[]; // base64 of the Uint8Array
+}
+export interface TxSummary { id: number; label: string; author: Author }
+export interface State { version: number; sprite: SpriteJson; history: TxSummary[]; canRedo: boolean }
+
+export type ServerMsg =
+  | { type: 'snapshot'; state: State }
+  | { type: 'tx.applied'; version: number; tx: Transaction }
+  | { type: 'tx.undone'; txId: number; state: State }
+  | { type: 'tx.redone'; txId: number; state: State }
+  | { type: 'lock.denied' }
+  | { type: 'error'; message: string };
+
+export type ClientMsg =
+  | { type: 'tx.submit'; label: string; cmds: Cmd[] }
+  | { type: 'undo' } | { type: 'redo' }
+  | { type: 'revert.lastAi' }
+  | { type: 'lock' } | { type: 'unlock' };
+
+export function spriteToJson(s: Sprite): SpriteJson {
+  return {
+    ...s,
+    palette: { colors: [...s.palette.colors] },
+    layers: s.layers.map((l) => ({ ...l })),
+    frames: s.frames.map((f) => ({ ...f })),
+    cels: s.cels.map((c) => {
+      let bin = '';
+      for (const b of c.image.pixels) bin += String.fromCharCode(b);
+      return { layerId: c.layerId, frame: c.frame, pixels: btoa(bin) };
+    }),
+  };
+}
+
+export function spriteFromJson(j: SpriteJson): Sprite {
+  return {
+    ...j,
+    cels: j.cels.map((c) => {
+      const bin = atob(c.pixels);
+      const pixels = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+      return { layerId: c.layerId, frame: c.frame, image: { width: j.width, height: j.height, pixels } };
+    }),
+  };
+}
+
+export function stateOf(version: number, history: History): State {
+  return {
+    version,
+    sprite: spriteToJson(history.sprite),
+    history: history.entries().map(({ tx }) => ({ id: tx.id, label: tx.label, author: tx.author })),
+    canRedo: history.canRedo(),
+  };
+}
