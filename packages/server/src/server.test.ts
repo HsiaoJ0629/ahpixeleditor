@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -319,3 +322,28 @@ describe('WebSocket and HTTP', () => {
     await expect(client(port, `http://localhost:${port}`).open).resolves.toBeUndefined();
   });
 });
+
+// Needs the built server (npm run build; CI builds before testing).
+const built = new URL('../dist/index.js', import.meta.url);
+test.skipIf(!existsSync(built))('the process exits when the MCP client closes stdin', async () => {
+  const child = spawn(process.execPath, [fileURLToPath(built)], {
+    env: { ...process.env, AHPIXELEDITOR_PORT: String(nextPort++) },
+    stdio: ['pipe', 'ignore', 'pipe'],
+  });
+  try {
+    let log = '';
+    // Wait until it is up (or fails to start), then hang up the way an MCP client does.
+    await new Promise<void>((resolve, reject) => {
+      child.stderr!.on('data', (d) => { log += d; if (log.includes('MCP on stdio')) resolve(); });
+      child.on('exit', () => reject(new Error(`server exited during startup: ${log}`)));
+    });
+    child.stdin!.end();
+    const code = await new Promise<number | null>((resolve) => {
+      const timer = setTimeout(() => resolve(-1), 5000);
+      child.on('exit', (c) => { clearTimeout(timer); resolve(c); });
+    });
+    expect(code).toBe(0);
+  } finally {
+    if (child.exitCode === null) child.kill();
+  }
+}, 15_000);

@@ -20,4 +20,7 @@ try {
   process.exit(1);
 }
 await createMcpServer(session).connect(new StdioServerTransport());
+// The MCP client closing stdin means the session is over. Without this the HTTP server keeps the
+// process (and port 7777) alive, e.g. when Windows kills a `cmd /c npx` wrapper but not its child.
+for (const ev of ['end', 'close']) process.stdin.on(ev, () => process.exit(0));
 console.error(`ahpixeleditor: MCP on stdio, editor at http://localhost:${port}`);

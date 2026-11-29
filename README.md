@@ -33,6 +33,12 @@ No install step: the server runs from npm with `npx`.
 claude mcp add ahpixeleditor -- npx -y ahpixeleditor
 ```
 
+On native Windows (not WSL), `npx` must be started through `cmd`:
+
+```sh
+claude mcp add ahpixeleditor -- cmd /c npx -y ahpixeleditor
+```
+
 ### Claude Desktop
 
 Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config) and restart Claude Desktop:
@@ -47,6 +53,8 @@ Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config
   }
 }
 ```
+
+On Windows, use `"command": "cmd"` and `"args": ["/c", "npx", "-y", "ahpixeleditor"]`.
 
 ### From a clone of this repo
 
