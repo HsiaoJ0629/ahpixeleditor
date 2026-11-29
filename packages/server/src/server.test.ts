@@ -279,7 +279,8 @@ describe('WebSocket and HTTP', () => {
     expect(r.headers.get('content-type')).toMatch(/text\/html/);
     expect(await r.text()).toBe('<h1>editor</h1>');
     expect((await fetch(`http://127.0.0.1:${port}/..%2f..%2fpackage.json`)).status).toBe(403);
-    expect((await fetch(`http://127.0.0.1:${port}/..%5c..%5cpackage.json`)).status).toBe(403);
+    // Backslash is a separator only on Windows; elsewhere it is part of a (missing) file name.
+    expect((await fetch(`http://127.0.0.1:${port}/..%5c..%5cpackage.json`)).status).toBe(process.platform === 'win32' ? 403 : 404);
   });
 
   test('malformed URL and malformed WS frame do not crash the server', async () => {
