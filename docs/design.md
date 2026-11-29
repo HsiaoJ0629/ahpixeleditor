@@ -187,7 +187,7 @@ Common rules
   and separate from whatever layer the user has selected in the editor.
 - Every tool that changes the sprite = exactly one transaction, `author: 'ai'`. While the user holds
   the lock, such tools wait up to 5 s, then return `"busy"` (decision 3). Read-only tools never wait.
-- Deliberate exceptions to the CLAUDE.md rules "nothing changes the document except commands" and
+- Deliberate exceptions to the ground rules (ROADMAP.md) "nothing changes the document except commands" and
   "one tool call = one transaction":
   - `create_sprite` replaces the whole document and clears history outside any command. A new
     document is not an edit of the old one; making it undoable would mean keeping the old sprite and

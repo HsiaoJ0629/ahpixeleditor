@@ -24,7 +24,7 @@ const changedPixels = (e: Entry) =>
   e.undo.reduce((n, u) => n + (u.kind === 'pixels' ? u.changes.length : 0), 0);
 
 export function createMcpServer(session: Session): McpServer {
-  const server = new McpServer({ name: 'ah-pixel-editor', version: '0.0.0' });
+  const server = new McpServer({ name: 'ah-pixel-editor', version: '0.1.0' });
 
   const resolveTarget = (layer?: string, frame?: number) => {
     const l = layer === undefined ? session.currentLayer() : session.findLayer(layer);

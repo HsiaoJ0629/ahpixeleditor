@@ -4,6 +4,8 @@ A browser pixel-art editor that Claude draws on live through [MCP](https://model
 You watch every AI stroke appear, undo any AI step on its own, and recolour or edit the result
 yourself in the same document.
 
+![The editor showing a slime Claude drew on its own layer, with the AI steps in the history panel](docs/screenshot.png)
+
 Inspired by [Aseprite](https://www.aseprite.org/). Not affiliated with or endorsed by it, and it
 contains none of its code.
 
@@ -18,7 +20,7 @@ contains none of its code.
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js 22.22 or newer
 - Claude Code (or another MCP client, e.g. Claude Desktop)
 
 ## Install and build
@@ -69,7 +71,8 @@ Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config
    > Create a 32×32 sprite with a 16-colour palette and draw a slime on its own layer.
    > Check render_preview and fix mistakes.
 
-Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `Ctrl+Z` undo, `Ctrl+Y` redo.
+Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `Ctrl+Z` undo, `Ctrl+Y` or
+`Ctrl+Shift+Z` redo (`Cmd` on macOS).
 
 Only one session can run at a time (it uses port 7777). The document lives in the server's memory
 and is lost when the Claude session ends; use `export_png` to keep a result.
@@ -90,7 +93,9 @@ and is lost when the Claude session ends; use `export_png` to keep a result.
 | `undo()` | Undo the newest step |
 | `export_png(path, scale?)` | Save the current frame as a PNG |
 
-Palette index 0 is always transparent. Coordinates, frames and indices start at 0.
+The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the
+current layer and frame. Palette index 0 is always transparent. Coordinates, frames and indices
+start at 0.
 
 ## Development
 

@@ -1,4 +1,38 @@
 # Third-party notices
 
-Code adapted from other projects and assets bundled with this repo are listed here,
-with their licence and copyright line. Nothing yet.
+## Adapted code
+
+None. No code in this repository is copied or adapted from another project, including Aseprite
+(which inspired the design; see [docs/design.md](docs/design.md)).
+
+## Assets
+
+| Asset | Source | Licence |
+|-------|--------|---------|
+| `docs/screenshot.png` | Made for this project (screenshot of the editor) | MIT, same as the project |
+| Default 16-colour palette (`packages/core/src/model.ts`) | Chosen for this project | MIT, same as the project |
+
+No third-party icons, fonts or images are bundled.
+
+## Dependencies
+
+Dependencies are installed from npm and are not stored in this repository. Production
+dependencies are all under permissive licences (MIT, ISC, BSD-2-Clause, BSD-3-Clause,
+Apache-2.0, 0BSD). The main ones:
+
+| Package | Used by | Licence |
+|---------|---------|---------|
+| `@modelcontextprotocol/sdk` | server | MIT |
+| `ws` | server | MIT |
+| `pngjs` | server | MIT |
+| `zod` | server | MIT |
+| `@angular/*` | editor | MIT |
+| `rxjs` | editor | Apache-2.0 |
+| `tslib` | editor | 0BSD |
+
+The built editor (`packages/editor/dist`) bundles Angular, rxjs and tslib. `ng build` writes their
+licence texts to `packages/editor/dist/3rdpartylicenses.txt`; keep that file with any copy of the
+built editor you distribute.
+
+Some build-only tools are under other licences (for example `lightningcss`, MPL-2.0, used while
+building CSS). They are not included in the built output.

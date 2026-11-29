@@ -1,6 +1,6 @@
 # Pixel Editor + MCP — Roadmap
 
-Source: [draft-plan.md](draft-plan.md). This file turns that plan into trackable steps.
+This file turns the original plan into trackable steps.
 Tick a box when the step is done and its tests pass.
 
 ## Goal
@@ -261,23 +261,23 @@ inspect a sprite with no editor open.
 ## Phase 5 — Open-source release (MIT on GitHub)
 
 ### 5.1 Licence audit
-- [ ] Search the repo for Aseprite text: `grep -ri "aseprite\|igara\|david capello"`; every hit
+- [x] Search the repo for Aseprite text: `grep -ri "aseprite\|igara\|david capello"`; every hit
   is a link or "inspired by" line, never copied code or doc text
-- [ ] If any code was adapted from an Aseprite MIT module, its notice is in `THIRD_PARTY_NOTICES.md`
-- [ ] Dependency licence check (e.g. `npx license-checker --production --summary`):
+- [x] If any code was adapted from an Aseprite MIT module, its notice is in `THIRD_PARTY_NOTICES.md`
+- [x] Dependency licence check (e.g. `npx license-checker --production --summary`):
   only permissive licences
-- [ ] Every asset (icons, fonts, sample sprites) has a known source and licence
-- [ ] `git log` history has no secrets, local paths or files that were deleted but are still in history
+- [x] Every asset (icons, fonts, sample sprites) has a known source and licence
+- [x] `git log` history has no secrets, local paths or files that were deleted but are still in history
 
 ### 5.2 Repo files
-- [ ] `README.md`: what it is, screenshot/GIF, setup, MCP config, "inspired by Aseprite, not affiliated"
-- [ ] `LICENSE` (MIT) at the root; `"license": "MIT"` in every `package.json`
-- [ ] `THIRD_PARTY_NOTICES.md` complete
-- [ ] `CONTRIBUTING.md` (short: how to run tests, the licence rules above)
-- [ ] GitHub Actions CI: install, build, test on every push and pull request
+- [x] `README.md`: what it is, screenshot/GIF, setup, MCP config, "inspired by Aseprite, not affiliated"
+- [x] `LICENSE` (MIT) at the root; `"license": "MIT"` in every `package.json`
+- [x] `THIRD_PARTY_NOTICES.md` complete
+- [x] `CONTRIBUTING.md` (short: how to run tests, the licence rules above)
+- [x] GitHub Actions CI: install, build, test on every push and pull request
 
 ### 5.3 Publish
-- [ ] Create the public GitHub repo and push
+- [x] Create the public GitHub repo and push
 - [ ] Tag `v0.1.0` with release notes
 - [ ] Optional: publish `packages/server` to npm so people can add it with `npx`
 

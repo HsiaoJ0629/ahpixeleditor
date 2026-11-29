@@ -1,8 +1,11 @@
 {
   "name": "ah-pixel-editor",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.22"
+  },
   "workspaces": [
     "packages/core",
     "packages/server",
