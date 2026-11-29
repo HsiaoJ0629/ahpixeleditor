@@ -51,7 +51,7 @@ export class Store {
 
   /** App mode: one editor_sync call at a time; queued messages go with the next poll. No lock (polls are not connections). */
   private async connectApp(): Promise<void> {
-    const app = this.app = new App({ name: 'ahpixeleditor', version: '0.2.0' });
+    const app = this.app = new App({ name: 'ahpixeleditor', version: '0.3.0' });
     try {
       await app.connect();
       this.connected.set(true);

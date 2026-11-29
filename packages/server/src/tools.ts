@@ -1,10 +1,11 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { basename, extname } from 'node:path';
-import { ANCHORS, deserializeSprite, fitImage, getCel, importCmds, isDrawCmd, PALETTE_STYLES, resizeCmd, serializeSprite, spriteFromImage, toAseprite, type Cmd, type Entry, type QuantizeOptions } from '@ahpixeleditor/core';
+import { ANCHORS, deserializeSprite, getCel, pixelArtFromImage, spriteFromPixelArt, isDrawCmd, resizeCmd, serializeSprite, toAseprite, type Cmd, type Entry } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { basename, extname } from 'node:path';
 import { addApp } from './app.js';
-import { readPng } from './import.js';
+import { readImage } from './image.js';
+import { addPrompts, PROMPT_TIP } from './prompts.js';
 import { clampScale, encodePng, encodeSheetPng } from './png.js';
 import { BusyError, type Session } from './session.js';
 
@@ -27,7 +28,7 @@ const changedPixels = (e: Entry) =>
   e.undo.reduce((n, u) => n + (u.kind === 'pixels' ? u.changes.length : 0), 0);
 
 export function createMcpServer(session: Session, editorDir?: string): McpServer {
-  const server = new McpServer({ name: 'ahpixeleditor', version: '0.2.0' });
+  const server = new McpServer({ name: 'ahpixeleditor', version: '0.3.0' });
 
   const resolveTarget = (layer?: string, frame?: number) => {
     const l = layer === undefined ? session.currentLayer() : session.findLayer(layer);
@@ -45,8 +46,8 @@ export function createMcpServer(session: Session, editorDir?: string): McpServer
       throw e;
     }
     const sel = session.selection, cmds = build();
-    if (sel && cmds.some((c) => c.type === 'setPalette' || c.type === 'setPaletteColor' || c.type === 'resizeCanvas')) {
-      return { ...text('the user has selected an area, so palette changes and canvas resizes (which change the whole sprite) are not allowed'), isError: true };
+    if (sel && cmds.some((c) => c.type === 'setPalette' || c.type === 'setPaletteColor' || c.type === 'resizeCanvas' || c.type === 'removeLayer')) {
+      return { ...text('the user has selected an area, so palette changes, canvas resizes and layer deletes (which change the whole sprite) are not allowed'), isError: true };
     }
     // The user's selection limits every AI drawing command; pixels outside it are skipped.
     const entry = session.apply(label, 'ai', cmds.map((c) => (sel && isDrawCmd(c) ? { ...c, clip: sel } : c)));
@@ -132,6 +133,22 @@ export function createMcpServer(session: Session, editorDir?: string): McpServer
   }, ({ name }) => {
     let id = '';
     return change(`add layer ${name}`, () => [{ type: 'addLayer', id: (id = session.newLayerId()), name }], () => session.selectLayer(id));
+  });
+
+  server.registerTool('delete_layer', {
+    description: 'Delete a layer (by id or name) with all its pixels on every frame. Undoable. The only layer and locked layers cannot be deleted.',
+    inputSchema: { layer: z.string() },
+  }, ({ layer }) => {
+    const l = session.findLayer(layer);
+    return change(`delete layer ${l.name}`, () => [{ type: 'removeLayer', layerId: l.id }]);
+  });
+
+  server.registerTool('rename_layer', {
+    description: 'Rename a layer (by id or name). Undoable.',
+    inputSchema: { layer: z.string(), name: z.string().min(1).max(200) },
+  }, ({ layer, name }) => {
+    const l = session.findLayer(layer);
+    return change(`rename layer ${l.name} to ${name}`, () => [{ type: 'setLayerProps', layerId: l.id, name }]);
   });
 
   server.registerTool('select_layer', {
@@ -231,6 +248,33 @@ export function createMcpServer(session: Session, editorDir?: string): McpServer
     return text(`ok: wrote ${bytes.length} bytes to ${path}`);
   });
 
+  server.registerTool('import_pixel_art', {
+    description: 'Recreate a pixel-art image (an upscaled PNG or JPEG, e.g. a sprite or an AI-made pixel-art picture) as a new sprite: finds the pixel grid, takes one colour per art pixel, makes a plain light background transparent and builds a palette. Replaces the sprite and clears history, like create_sprite (cannot be undone). The size comes from the image (at most 256x256). If no pixel grid is found (the image was resized smoothly, or is not pixel art), it is scaled to fit 256 px and the result is approximate. Check the result with render_preview; for a closer result or a particular style, follow the pixel_art_from_image prompt.',
+    inputSchema: {
+      path: z.string().describe('a .png or .jpg file'),
+      maxColors: int.min(2).max(247).optional().describe('palette colours before small accents get their own (default 40)'),
+      removeBackground: z.boolean().optional().describe('clear a plain light background around the art (default true)'),
+      pixelSize: z.number().min(1).max(256).optional().describe('image pixels per art pixel, if detection gets it wrong'),
+      name: z.string().min(1).max(200).optional().describe('layer name (default: the file name)'),
+    },
+  }, async ({ path, maxColors, removeBackground, pixelSize, name }) => {
+    // The tip is for the user (a slash command) and for Claude (the same steps, done by hand).
+    const tip = ` ${PROMPT_TIP} Claude can also follow that prompt's steps directly: recreate the image with create_sprite, add_layer and draw_pixel_map.`;
+    let art: ReturnType<typeof pixelArtFromImage>;
+    try {
+      art = pixelArtFromImage(await readImage(path), { maxColors, removeBackground, pixelSize }); // before the lock: a bad file changes nothing
+    } catch (e) {
+      return { ...text(`import failed: ${e instanceof Error ? e.message : String(e)}.${tip}`), isError: true };
+    }
+    const sprite = spriteFromPixelArt(art, name ?? (basename(path, extname(path)) || 'image'));
+    try { await session.waitForLock(); } catch { return { ...text('busy'), isError: true }; }
+    session.replace(sprite);
+    const how = art.how === 'set' ? ' (scale as given)' : art.how !== 'fitted' ? ''
+      : art.fittedBecause === 'too big' ? ' (the art at its own grid is bigger than 256 px, so it was scaled to fit; the result is approximate)'
+      : ' (no pixel grid found, so scaled to fit 256 px; the result is approximate)';
+    return text(`ok: grid ${art.grid.size} px per art pixel${how} -> ${art.width}x${art.height} sprite with ${art.colors.length} colours (plus transparent)${art.how === 'fitted' ? '.' + tip : ''}`);
+  });
+
   const jsonPath = z.string().regex(/\.json$/i, 'path must end in .json');
 
   server.registerTool('save', {
@@ -257,31 +301,7 @@ export function createMcpServer(session: Session, editorDir?: string): McpServer
     return text(`ok: loaded ${path} (${s.width}x${s.height}, ${s.layers.length} layers, ${s.frames.length} frames)`);
   });
 
-  server.registerTool('import_image', {
-    description: 'Turn a PNG file into pixel art. Without width/height: adds it as a new layer (sized to the sprite, palette colours appended), one undo step, refused while the user has selected an area. With both width and height (1..256): replaces the sprite with a new one of that size, like create_sprite (cannot be undone). Styles: bw, sepia, green4, rgb15 and auto (the last two use colors, 2..255, default 16). mode fit keeps the whole image, crop fills the sprite. Only PNG by path.',
-    inputSchema: {
-      path: z.string(), style: z.enum(PALETTE_STYLES as [string, ...string[]]), colors: int.min(2).max(255).optional(),
-      dither: z.boolean().optional(), mode: z.enum(['fit', 'crop']).optional(), whiteToTransparent: z.boolean().optional(),
-      name: z.string().min(1).max(200).optional(), width: int.min(1).max(256).optional(), height: int.min(1).max(256).optional(),
-    },
-  }, async ({ path, style, colors, dither = false, mode = 'fit', whiteToTransparent = false, name, width, height }) => {
-    if ((width === undefined) !== (height === undefined)) throw new Error('give both width and height (new sprite) or neither (new layer)');
-    const src = await readPng(path); // checked before waiting, so a bad file changes nothing
-    const opts: QuantizeOptions = { style: style as QuantizeOptions['style'], colors, dither, whiteToTransparent };
-    const label = name ?? (basename(path, extname(path)) || 'image');
-    if (width !== undefined && height !== undefined) {
-      const sprite = spriteFromImage(fitImage(src, width, height, mode), opts, label);
-      try { await session.waitForLock(); } catch { return { ...text('busy'), isError: true }; }
-      session.replace(sprite);
-      return text(`ok: imported ${path} as a new ${width}x${height} sprite with ${sprite.palette.colors.length} colours`);
-    }
-    let id = '';
-    return change(`import ${label}`, () => {
-      if (session.selection) throw new Error('the user has selected an area, and importing changes the palette; ask them to clear it first');
-      const s = session.sprite;
-      return importCmds(s, fitImage(src, s.width, s.height, mode), opts, (id = session.newLayerId()), label, session.currentFrame());
-    }, () => session.selectLayer(id));
-  });
+  addPrompts(server);
 
   // MCP App tools exist only for clients that declare MCP Apps support (decision 16).
   if (editorDir) {

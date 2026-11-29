@@ -9,6 +9,7 @@
   <button (click)="save()" [disabled]="!size() || store.playing()" title="Download the document as a .json file">Save</button>
   <button (click)="exportAseprite()" [disabled]="!size() || store.playing()" title="Download a .aseprite file (opens in Aseprite and compatible tools)">Export .aseprite</button>
   <button (click)="fileInput.click()" title="Open a .json file (replaces the sprite and clears history)">Open</button>
+  <button (click)="openPixelArt()" title="Recreate a pixel-art image (PNG, JPG, ...) as a new sprite, with a preview">Import pixel art…</button>
   <input #fileInput type="file" accept=".json,application/json" hidden (change)="open(fileInput)">
   <button (click)="store.send({ type: 'undo' })" [disabled]="!store.history().length" title="Ctrl+Z">Undo</button>
   <button (click)="store.send({ type: 'redo' })" [disabled]="!store.canRedo()" title="Ctrl+Y">Redo</button>
@@ -74,43 +75,20 @@
       }
     </div>
 
-    <h2>Import image</h2>
-    <div class="row">
-      <select [value]="importSizeChoice()" (change)="importSizeChoice.set($any($event.target).value)" aria-label="Import size">
-        <option value="current">Current size</option><option value="16">16×16</option><option value="32">32×32</option>
-        <option value="64">64×64</option><option value="custom">Custom…</option>
-      </select>
-      @if (importSizeChoice() === 'custom') {
-        <input type="number" min="1" max="256" [value]="importW()" (input)="importW.set($any($event.target).value)" aria-label="Import width" style="width: 4.5em"> ×
-        <input type="number" min="1" max="256" [value]="importH()" (input)="importH.set($any($event.target).value)" aria-label="Import height" style="width: 4.5em">
-      }
-    </div>
-    <div class="row">
-      <select [value]="importStyle()" (change)="importStyle.set($any($event.target).value)" aria-label="Palette style">
-        @for (st of styles; track st.id) { <option [value]="st.id">{{ st.label }}</option> }
-      </select>
-      @if (importStyle() === 'auto' || importStyle() === 'rgb15') {
-        <input type="number" min="2" max="255" [value]="importColors()" (input)="importColors.set($any($event.target).value)" aria-label="Colours" title="Colours" style="width: 4em">
-      }
-      <select [value]="importFit()" (change)="importFit.set($any($event.target).value)" aria-label="Fit or crop"><option value="fit">Fit</option><option value="crop">Crop</option></select>
-    </div>
-    <div class="row">
-      <label><input type="checkbox" [checked]="importDither()" (change)="importDither.set($any($event.target).checked)"> Dither</label>
-      <label><input type="checkbox" [checked]="importWhite()" (change)="importWhite.set($any($event.target).checked)"> White → transparent</label>
-    </div>
-    <div class="row">
-      <button (click)="importFile.click()" [disabled]="!size() || store.playing()" title="Turn a picture into pixel art: a new layer, or a new sprite at the chosen size">Import image</button>
-      <input #importFile type="file" accept="image/*" hidden
-        (change)="importImage(importFile)">
-    </div>
-
     <h2>Layers <button class="small" (click)="addLayer()">+ Add</button></h2>
     <ul class="list">
       @for (l of layers(); track l.id) {
         <li [class.active]="layer()?.id === l.id">
           <button class="small" (click)="toggle(l.id, 'visible', !l.visible)" [attr.aria-pressed]="l.visible" [attr.aria-label]="'Visible: ' + l.name">{{ l.visible ? '👁' : '–' }}</button>
           <button class="small" (click)="toggle(l.id, 'locked', !l.locked)" [attr.aria-pressed]="l.locked" [attr.aria-label]="'Locked: ' + l.name">{{ l.locked ? '🔒' : '🔓' }}</button>
-          <button class="layer-name" (click)="layerSel.set(l.id)" [attr.aria-pressed]="layer()?.id === l.id">{{ l.name }}</button>
+          @if (renaming() === l.id) {
+            <input class="layer-name" [value]="l.name" maxlength="200" aria-label="Layer name" #nameInput
+              (keydown.enter)="rename(l.id, nameInput.value)" (keydown.escape)="renaming.set(null); $event.stopPropagation()" (blur)="rename(l.id, nameInput.value)">
+          } @else {
+            <button class="layer-name" (click)="layerSel.set(l.id)" (dblclick)="renaming.set(l.id)" [attr.aria-pressed]="layer()?.id === l.id" [title]="l.name + ' (double-click to rename)'">{{ l.name }}</button>
+            <button class="small" (click)="renaming.set(l.id)" [attr.aria-label]="'Rename layer ' + l.name" title="Rename layer">✎</button>
+          }
+          <button class="small" (click)="removeLayer(l.id, l.name)" [disabled]="layers().length < 2 || l.locked" [attr.aria-label]="'Delete layer ' + l.name" title="Delete layer (undoable)">🗑</button>
         </li>
       }
     </ul>
@@ -140,3 +118,36 @@
     </ol>
   </aside>
 </main>
+
+<dialog #pixelDlg class="dialog" aria-labelledby="pixelTitle" (close)="resetPixelArt()">
+  <h2 id="pixelTitle">Import pixel art</h2>
+  <p class="dim">For pixel-art images. When the pixel grid can be found, every pixel is recreated exactly.</p>
+  <div class="row">
+    <button (click)="pixelFile.click()">Choose image…</button>
+    <span class="dim ellipsis">{{ pixelSrc()?.name ?? 'No image chosen' }}</span>
+    <input #pixelFile type="file" accept="image/*" hidden (change)="choosePixelFile(pixelFile)">
+  </div>
+  <div class="row">
+    <label>Colours <input type="number" min="2" max="247" [value]="pixelColors()" (change)="setPixelColors($any($event.target).value)" style="width: 4.5em"></label>
+    <label title="How many image pixels make one art pixel (e.g. 5.12). Leave empty to detect it. The sprite size comes from the image.">Scale <input type="number" min="1" max="256" step="0.01" placeholder="auto" [value]="pixelSize() ?? ''" (change)="setPixelSize($any($event.target).value)" style="width: 5em"></label>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" [checked]="pixelBg()" (change)="pixelBg.set($any($event.target).checked)"> Remove plain background</label>
+  </div>
+  <div class="preview">
+    @if (pixelError(); as err) { <p class="error-text" role="alert">{{ err }}</p><p class="warn-text">{{ promptTip }}</p> }
+    @else if (pixelArt(); as art) {
+      <canvas #pixelPreview aria-label="Preview of the imported sprite"></canvas>
+      <p class="dim">Scale {{ art.grid.size }}× → sprite {{ art.width }}×{{ art.height }}, {{ art.colors.length }} colours</p>
+      @if (art.how === 'fitted') {
+        <p class="warn-text">{{ art.fittedBecause === 'too big' ? 'The art is bigger than 256 px (the editor\'s limit), so it was scaled to fit.' : 'No exact pixel grid found (the image was probably resized, or is not pixel art), so it was scaled to fit 256 px.' }} The result is approximate; if you know the scale, enter it above.</p>
+        <p class="warn-text">{{ promptTip }}</p>
+      }
+    } @else { <p class="dim">Choose an image to see the result.</p> }
+  </div>
+  @if (pixelErr(); as err) { <p class="error-text" role="alert">{{ err }}</p><p class="warn-text">{{ promptTip }}</p> }
+  <div class="row end">
+    <button (click)="closePixelArt()">Cancel</button>
+    <button (click)="importPixelArt()" [disabled]="!pixelArt()">Import</button>
+  </div>
+</dialog>

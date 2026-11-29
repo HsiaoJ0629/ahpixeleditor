@@ -1,6 +1,6 @@
 import { createSprite, executeCmd, getCel, type PixelPoint } from '@ahpixeleditor/core';
 import { describe, expect, test } from 'vitest';
-import { frameAt, importSize, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, toBase64, TX_CAP_MS, zoomFor } from './logic';
+import { frameAt, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
 
 describe('tool -> command mapping', () => {
   test('a pencil stroke gives one setPixels with gap-free, unique points', () => {
@@ -50,20 +50,6 @@ describe('animation', () => {
     expect(onionFrames(4, 2)).toEqual([1, 3]);
     expect(onionFrames(4, 3)).toEqual([2]);
     expect(onionFrames(1, 0)).toEqual([]);
-  });
-});
-
-describe('import helpers', () => {
-  test('importSize: current is null, presets are square, custom is checked', () => {
-    expect(importSize('current', 5, 5)).toBeNull();
-    expect(importSize('32', 5, 5)).toEqual({ width: 32, height: 32 });
-    expect(importSize('custom', 20, 10)).toEqual({ width: 20, height: 10 });
-    for (const [w, h] of [[0, 4], [4, 257], [1.5, 4], [NaN, 4]]) expect(() => importSize('custom', w, h)).toThrow(/1 to 256/);
-  });
-
-  test('toBase64 handles more than one chunk', () => {
-    const bytes = Uint8Array.from({ length: 70000 }, (_, i) => i % 251);
-    expect(Array.from(Buffer.from(toBase64(bytes), 'base64'))).toEqual(Array.from(bytes));
   });
 });
 

@@ -1,7 +1,6 @@
 // WebSocket protocol shared by server and editor (design.md §5).
 import type { Cmd, Rect } from './commands.js';
 import type { Author, History, Transaction } from './history.js';
-import type { PaletteStyle } from './import.js';
 import type { Sprite } from './model.js';
 
 // Present in Node >= 16 and every browser; core's lib has no DOM types.
@@ -30,10 +29,7 @@ export type ClientMsg =
   | { type: 'revert.lastAi' }
   | { type: 'lock' } | { type: 'unlock' }
   | { type: 'select'; rect: Rect | null }
-  | { type: 'load'; text: string } // a save file's text; replaces the document like create_sprite
-  | { type: 'import'; name: string; frame: number; rgba: string; // rgba = base64, already fitted to the sprite (or to `size`)
-      style: PaletteStyle; colors?: number; dither: boolean; whiteToTransparent: boolean;
-      size?: { width: number; height: number } }; // given = new sprite of that size (reset); omitted = new layer
+  | { type: 'load'; text: string }; // a save file's text; replaces the document like create_sprite
 
 export function spriteToJson(s: Sprite): SpriteJson {
   return {

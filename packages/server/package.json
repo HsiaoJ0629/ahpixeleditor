@@ -1,6 +1,6 @@
 {
   "name": "ahpixeleditor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A pixel-art editor that Claude draws on live through MCP, with a browser editor you can watch and edit in.",
   "license": "MIT",
   "type": "module",
@@ -30,8 +30,8 @@
     "claude"
   ],
   "scripts": {
-    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p . --noEmit && esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:pngjs --external:ws --external:zod",
-    "dev": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:pngjs --external:ws --external:zod --watch",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p . --noEmit && esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:pngjs --external:jpeg-js --external:ws --external:zod",
+    "dev": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:pngjs --external:jpeg-js --external:ws --external:zod --watch",
     "start": "node dist/index.js",
     "prepack": "node prepack.mjs",
     "postpack": "node postpack.mjs",
@@ -39,12 +39,13 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "jpeg-js": "^0.4.4",
     "pngjs": "^7.0.0",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@ahpixeleditor/core": "0.2.0",
+    "@ahpixeleditor/core": "0.3.0",
     "@types/node": "^26.6.11",
     "@types/pngjs": "^6.0.5",
     "@types/ws": "^8.18.2",

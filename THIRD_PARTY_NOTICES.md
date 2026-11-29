@@ -26,6 +26,7 @@ Apache-2.0, 0BSD). The main ones:
 | `@modelcontextprotocol/sdk` | server | MIT |
 | `ws` | server | MIT |
 | `pngjs` | server | MIT |
+| `jpeg-js` (Copyright (c) 2014, Eugene Ware) | server (reads JPEG files for `import_pixel_art`) | BSD-3-Clause |
 | `zod` | server | MIT |
 | `@angular/*` | editor | MIT |
 | `rxjs` | editor | Apache-2.0 |

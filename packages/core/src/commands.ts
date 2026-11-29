@@ -1,6 +1,6 @@
 import {
   checkColors, checkHex, checkIndex, checkInt, createImage, getCel, getLayer, inBounds,
-  type Hex, type Image, type Layer, type Sprite,
+  type Cel, type Hex, type Image, type Layer, type Sprite,
 } from './model.js';
 
 export type Point = { x: number; y: number };
@@ -16,6 +16,7 @@ export type Cmd =
   | { type: 'setPaletteColor'; index: number; color: Hex }
   | { type: 'setPalette'; colors: Hex[] }
   | { type: 'addLayer'; id: string; name: string }
+  | { type: 'removeLayer'; layerId: string }
   | { type: 'addFrame'; duration: number; copy: boolean }
   | { type: 'setFrameDuration'; frame: number; duration: number }
   /** New canvas size; the old image lands with its top-left at (x, y), so negative x/y crop. */
@@ -32,9 +33,10 @@ export type UndoData =
   | { kind: 'paletteColor'; index: number; before: Hex }
   | { kind: 'palette'; before: Hex[]; cleared: PixelUndo[] }
   | { kind: 'addLayer'; id: string }
+  | { kind: 'removeLayer'; index: number; layer: Layer; cels: Cel[] } // where it was, and everything it held
   | { kind: 'addFrame'; frame: number }
   | { kind: 'frameDuration'; frame: number; before: number }
-  | { kind: 'resize'; width: number; height: number; images: Image[] } // old size and every old cel image, in cel order
+  | { kind: 'resize'; width: number; height: number; cels: { cel: Cel; image: Image }[] } // old size and each cel's old image (by reference, not position)
   | { kind: 'layerProps'; layerId: string; before: Partial<Layer> };
 
 const DRAW_TYPES = new Set(['setPixels', 'pixelMap', 'line', 'rect', 'fill']);
@@ -192,6 +194,16 @@ export function executeCmd(sprite: Sprite, cmd: Cmd): UndoData {
       });
       return { kind: 'addLayer', id: cmd.id };
     }
+    case 'removeLayer': {
+      const layer = getLayer(sprite, cmd.layerId);
+      if (sprite.layers.length === 1) throw new Error('cannot delete the only layer');
+      if (layer.locked) throw new Error(`layer ${cmd.layerId} is locked`);
+      const index = sprite.layers.indexOf(layer);
+      const cels = sprite.cels.filter((c) => c.layerId === cmd.layerId);
+      sprite.layers.splice(index, 1);
+      sprite.cels = sprite.cels.filter((c) => c.layerId !== cmd.layerId);
+      return { kind: 'removeLayer', index, layer, cels };
+    }
     case 'addFrame': {
       const duration = checkInt(cmd.duration, 'duration', 1, 65535);
       const frame = sprite.frames.length;
@@ -213,7 +225,7 @@ export function executeCmd(sprite: Sprite, cmd: Cmd): UndoData {
     case 'resizeCanvas': {
       const width = checkInt(cmd.width, 'width', 1, 256), height = checkInt(cmd.height, 'height', 1, 256);
       const dx = checkInt(cmd.x, 'x', -256, 256), dy = checkInt(cmd.y, 'y', -256, 256);
-      const before = { width: sprite.width, height: sprite.height, images: sprite.cels.map((c) => c.image) };
+      const before = { width: sprite.width, height: sprite.height, cels: sprite.cels.map((cel) => ({ cel, image: cel.image })) };
       for (const cel of sprite.cels) {
         const old = cel.image, img = createImage(width, height);
         for (let y = Math.max(0, dy); y < Math.min(height, dy + old.height); y++) {
@@ -271,6 +283,10 @@ export function undoCmd(sprite: Sprite, undo: UndoData): void {
       sprite.layers = sprite.layers.filter((l) => l.id !== undo.id);
       sprite.cels = sprite.cels.filter((c) => c.layerId !== undo.id);
       break;
+    case 'removeLayer':
+      sprite.layers.splice(undo.index, 0, undo.layer);
+      sprite.cels.push(...undo.cels);
+      break;
     case 'addFrame':
       sprite.frames.splice(undo.frame, 1);
       sprite.cels = sprite.cels.filter((c) => c.frame !== undo.frame);
@@ -281,7 +297,7 @@ export function undoCmd(sprite: Sprite, undo: UndoData): void {
     case 'resize':
       sprite.width = undo.width;
       sprite.height = undo.height;
-      sprite.cels.forEach((c, i) => { c.image = undo.images[i]; });
+      for (const { cel, image } of undo.cels) cel.image = image;
       break;
     case 'layerProps':
       Object.assign(getLayer(sprite, undo.layerId), undo.before);

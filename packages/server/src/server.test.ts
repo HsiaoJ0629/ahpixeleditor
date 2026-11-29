@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { getCel, serializeSprite, type ServerMsg } from '@ahpixeleditor/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
@@ -24,7 +25,7 @@ async function connect(session = new Session()) {
     const r = await client.callTool({ name, arguments: args }) as { isError?: boolean; content: { type: string; text?: string; data?: string }[] };
     return { isError: !!r.isError, text: r.content[0]?.text ?? '', content: r.content };
   };
-  return { session, call };
+  return { session, call, client };
 }
 const row = (s: Session, y: number, layer = s.currentLayer().id, frame = 0) => {
   const img = getCel(s.sprite, layer, frame).image;
@@ -248,23 +249,13 @@ describe('MCP tools', () => {
     expect(session.state().selection).toBeNull();
   });
 
-  test('revert last AI step is refused after a resize; a 256x256 photo-like import stays fast', async () => {
+  test('revert last AI step is refused after a resize', async () => {
     const { session, call } = await connect();
     await call('create_sprite', { width: 4, height: 4 });
     await call('draw_pixels', { points: [{ x: 1, y: 1, index: 2 }] });
     session.apply('grow', 'user', [{ type: 'resizeCanvas', width: 8, height: 8, x: 2, y: 2 }]);
     expect(() => session.revertLastAi()).toThrow(/resized/);
     expect(row(session, 3)[3]).toBe('2');
-
-    await call('create_sprite', { width: 256, height: 256 });
-    const dir = await mkdtemp(join(tmpdir(), 'ahpe-big-'));
-    const png = new PNG({ width: 256, height: 256 });
-    for (let i = 0; i < 65536; i++) png.data.set([i & 255, i >> 8, (i * 7) & 255, 255], i * 4); // 65536 distinct colours
-    await writeFile(join(dir, 'big.png'), PNG.sync.write(png));
-    const t = performance.now();
-    const r = await call('import_image', { path: join(dir, 'big.png'), style: 'auto', colors: 200, dither: true });
-    expect(r.isError, r.text).toBe(false);
-    expect(performance.now() - t).toBeLessThan(1500);
   });
 
   test('sync log keeps at most one full state: undo restarts it', () => {
@@ -278,6 +269,69 @@ describe('MCP tools', () => {
     expect(session.messagesSince(v - 1)).toBeNull(); // behind the full state: the client gets a snapshot
     session.apply('p', 'user', px(3));
     expect(session.messagesSince(v)!.map((m) => m.type)).toEqual(['tx.undone', 'tx.applied']);
+  });
+
+  test('delete_layer: undoable, refused for the only layer and while an AI area is set', async () => {
+    const { session, call } = await connect();
+    expect((await call('delete_layer', { layer: 'Layer 1' })).isError).toBe(true); // the only layer
+    await call('add_layer', { name: 'top' });
+    session.setSelection({ x: 0, y: 0, w: 1, h: 1 });
+    expect((await call('delete_layer', { layer: 'top' })).isError).toBe(true);
+    session.setSelection(null);
+    expect((await call('delete_layer', { layer: 'top' })).text).toMatch(/delete layer top/);
+    expect(session.sprite.layers.map((l) => l.name)).toEqual(['Layer 1']);
+    expect(session.currentLayer().id).toBe('L1'); // the AI's current layer falls back
+    await call('undo');
+    expect(session.sprite.layers.map((l) => l.name)).toEqual(['Layer 1', 'top']);
+  });
+
+  test('rename_layer renames by id or name, undoably', async () => {
+    const { session, call } = await connect();
+    expect((await call('rename_layer', { layer: 'Layer 1', name: 'body' })).isError).toBe(false);
+    expect(session.sprite.layers[0].name).toBe('body');
+    await call('undo');
+    expect(session.sprite.layers[0].name).toBe('Layer 1');
+    expect((await call('rename_layer', { layer: 'nope', name: 'x' })).isError).toBe(true);
+  });
+
+  test('import_pixel_art recreates an upscaled sprite as a new sprite; other images are refused', async () => {
+    const { session, call } = await connect();
+    const dir = await mkdtemp(join(tmpdir(), 'ahpe-pix-'));
+    // 10x6 art (red block in a black outline) at 4 image pixels per art pixel, on white
+    const art = (x: number, y: number) => (x < 1 || y < 1 || x > 8 || y > 4 ? null : x === 1 || y === 1 || x === 8 || y === 4 ? [0, 0, 0] : [220, 30, 40]);
+    const png = new PNG({ width: 40, height: 24 });
+    for (let y = 0; y < 24; y++) for (let x = 0; x < 40; x++) png.data.set([...(art(x >> 2, y >> 2) ?? [255, 255, 255]), 255], (y * 40 + x) * 4);
+    await writeFile(join(dir, 'hero.png'), PNG.sync.write(png));
+    session.apply('x', 'user', [{ type: 'setPixels', layerId: 'L1', frame: 0, points: [{ x: 0, y: 0, index: 1 }] }]);
+    const r = await call('import_pixel_art', { path: join(dir, 'hero.png') });
+    expect(r.text).toMatch(/grid 4 px .* 8x4 sprite with 2 colours/);
+    expect([session.sprite.width, session.sprite.height, session.sprite.layers[0].name]).toEqual([8, 4, 'hero']);
+    expect(session.history.entries()).toHaveLength(0);
+    expect(row(session, 0)).toBe('11111111'); // the outline (20 pixels) is the most used colour, so index 1
+    const noise = new PNG({ width: 64, height: 64 });
+    for (let i = 0; i < 64 * 64; i++) noise.data.set([(i * 37) % 256, (i * 91) % 256, (i * 13) % 256, 255], i * 4);
+    await writeFile(join(dir, 'noise.png'), PNG.sync.write(noise));
+    expect((await call('import_pixel_art', { path: join(dir, 'noise.png') })).text).toMatch(/no pixel grid found.*approximate/);
+    await call('import_pixel_art', { path: join(dir, 'hero.png') });
+    await writeFile(join(dir, 'fake.jpg'), 'not an image');
+    expect((await call('import_pixel_art', { path: join(dir, 'fake.jpg') })).text).toMatch(/not a PNG or JPEG/);
+    const jpg = jpeg.encode({ width: 40, height: 24, data: png.data }, 95);
+    await writeFile(join(dir, 'hero.jpg'), jpg.data);
+    expect((await call('import_pixel_art', { path: join(dir, 'hero.jpg') })).text).toMatch(/8x4 sprite/);
+    expect(session.sprite.width).toBe(8); // failed imports changed nothing
+  });
+
+  test('the pixel_art_from_image prompt is listed and fills in the image and style; import errors point to it', async () => {
+    const { call, client } = await connect();
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toContain('pixel_art_from_image');
+    const p = await client.getPrompt({ name: 'pixel_art_from_image', arguments: { image: 'C:/art/hero.png', style: '8-bit, 16x16, 4 colours' } });
+    const t = (p.messages[0].content as { text: string }).text;
+    expect(t).toContain('C:/art/hero.png');
+    expect(t).toContain('8-bit, 16x16, 4 colours');
+    expect(t).toMatch(/import_pixel_art/);
+    const r = await call('import_pixel_art', { path: 'C:/no/such/file.png' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/import failed: .*pixel_art_from_image/);
   });
 
   test('drawing on a locked layer is an MCP error', async () => {
@@ -517,161 +571,6 @@ test.skipIf(!existsSync(built))('the process exits when the MCP client closes st
     if (child.exitCode === null) child.kill();
   }
 }, 15_000);
-
-// ---- import image
-
-async function pngFile(w: number, h: number, rgba: (x: number, y: number) => [number, number, number, number], name = 'pic.png') {
-  const png = new PNG({ width: w, height: h });
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) png.data.set(rgba(x, y), (y * w + x) * 4);
-  const path = join(await mkdtemp(join(tmpdir(), 'ahpe-img-')), name);
-  await writeFile(path, PNG.sync.write(png));
-  return path;
-}
-const b64 = (px: number[]) => Buffer.from(px).toString('base64');
-const importMsg = (w: number, h: number, extra: Record<string, unknown> = {}) => ({
-  type: 'import', name: 'photo', frame: 0, rgba: b64(Array.from({ length: w * h }, (_, i) => (i % 2 ? [255, 0, 0, 255] : [0, 0, 255, 255])).flat()),
-  style: 'auto', dither: false, whiteToTransparent: false, ...extra,
-});
-
-describe('import_image', () => {
-  test('adds a sized layer in one undoable step', async () => {
-    const { session, call } = await connect();
-    await call('create_sprite', { width: 4, height: 4, palette: ['#000000', '#ff0000'] });
-    const path = await pngFile(8, 8, (x) => (x < 4 ? [255, 0, 0, 255] : [0, 255, 0, 255]), 'flag.png');
-    const r = await call('import_image', { path, style: 'auto' });
-    expect(r.isError, r.text).toBe(false);
-    expect(session.history.entries()).toHaveLength(1);
-    expect(session.history.entries()[0]).toMatchObject({ tx: { author: 'ai', label: 'import flag' } });
-    expect(session.sprite.layers.map((l) => l.name)).toEqual(['Layer 1', 'flag']);
-    expect(session.currentLayer().name).toBe('flag');
-    expect(session.sprite.palette.colors).toEqual(['#000000', '#ff0000', '#00ff00']);
-    expect(row(session, 0)).toBe('1122');
-    session.undo();
-    expect(session.sprite.layers).toHaveLength(1);
-    expect(session.sprite.palette.colors).toEqual(['#000000', '#ff0000']);
-  });
-
-  test('refused while an AI area is set', async () => {
-    const { session, call } = await connect();
-    session.setSelection({ x: 0, y: 0, w: 2, h: 2 });
-    const path = await pngFile(2, 2, () => [1, 2, 3, 255]);
-    const r = await call('import_image', { path, style: 'bw' });
-    expect(r).toMatchObject({ isError: true });
-    expect(r.text).toMatch(/selected an area/);
-    expect(session.history.entries()).toHaveLength(0);
-  });
-
-  test('bad files give a clear error and change nothing', async () => {
-    const { session, call } = await connect();
-    const dir = await mkdtemp(join(tmpdir(), 'ahpe-bad-'));
-    const good = PNG.sync.write(new PNG({ width: 4, height: 4 }));
-    const files: Record<string, Buffer> = {
-      'corrupt.png': good.subarray(0, good.length - 20),
-      'photo.png': Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...Array(40).fill(0)]), // a JPEG named .png
-      'big.png': Buffer.concat([good.subarray(0, 16), Buffer.from([0, 0, 0x13, 0x88]), good.subarray(20)]), // header says 5000 px wide
-      'huge.png': Buffer.alloc(33 * 1024 * 1024),
-      'photo.jpg': Buffer.from([0xff, 0xd8]),
-    };
-    for (const [name, data] of Object.entries(files)) await writeFile(join(dir, name), data);
-    const cases: [string, RegExp][] = [
-      ['corrupt.png', /corrupt PNG/], ['photo.png', /not a PNG/], ['big.png', /5000x4/], ['huge.png', /larger than 32 MB/],
-      ['photo.jpg', /only PNG files/], ['missing.png', /ENOENT/],
-    ];
-    for (const [name, re] of cases) {
-      const r = await call('import_image', { path: join(dir, name), style: 'bw' });
-      expect(r.isError, name).toBe(true);
-      expect(r.text, name).toMatch(re);
-    }
-    expect(session.history.entries()).toHaveLength(0);
-    expect(session.sprite.layers).toHaveLength(1);
-  });
-
-  test('width and height replace the sprite like create_sprite; one alone is an error', async () => {
-    const { session, port } = await web();
-    const { call } = await connect(session);
-    const c = client(port);
-    await c.open;
-    await c.next();
-    await call('rect', { x: 0, y: 0, w: 2, h: 2, index: 1 });
-    await c.next();
-    session.setSelection({ x: 0, y: 0, w: 1, h: 1 });
-    await c.next();
-    const path = await pngFile(8, 4, () => [255, 0, 0, 255], 'wide.png');
-    for (const args of [{ width: 4 }, { height: 4 }]) {
-      const r = await call('import_image', { path, style: 'bw', ...args });
-      expect(r).toMatchObject({ isError: true });
-      expect(r.text).toMatch(/both width and height/);
-    }
-    expect(session.sprite.width).toBe(16);
-    const r = await call('import_image', { path, style: 'bw', width: 4, height: 4 });
-    expect(r.isError, r.text).toBe(false);
-    expect(await c.next()).toMatchObject({ type: 'snapshot', state: { sprite: { width: 4, height: 4 }, history: [], selection: null } });
-    expect(session.sprite.palette.colors).toEqual(['#000000', '#000000', '#ffffff']); // transparent + bw
-    expect(session.sprite.layers[0].name).toBe('wide');
-    expect(row(session, 0)).toBe('0000'); // fit letterboxes the top bar
-    expect(row(session, 1)).toBe('1111'); // red is nearer black than white
-    expect(session.selection).toBeNull();
-  });
-});
-
-describe('WebSocket import', () => {
-  test('a good message adds one user entry; bad ones are errors and change nothing', async () => {
-    const { session, port } = await web();
-    const c = client(port);
-    await c.open;
-    await c.next();
-    c.send(importMsg(16, 16, { name: 'photo', colors: 4 }));
-    expect(await c.next()).toMatchObject({ type: 'tx.applied', tx: { author: 'user', label: 'import photo' } });
-    expect(session.history.entries()).toHaveLength(1);
-    expect(session.sprite.layers).toHaveLength(2);
-    const before = session.version;
-    const bad: Record<string, unknown>[] = [
-      importMsg(8, 8), // wrong pixel count
-      { ...importMsg(16, 16), rgba: 'not base64!' },
-      { ...importMsg(16, 16), rgba: 5 },
-      importMsg(16, 16, { style: 'neon' }),
-      importMsg(16, 16, { colors: 1 }),
-      importMsg(16, 16, { colors: 1.5 }),
-      importMsg(16, 16, { dither: 'yes' }),
-      importMsg(16, 16, { frame: 3 }),
-      importMsg(16, 16, { name: 7 }),
-      importMsg(16, 16, { size: { width: 300, height: 4 } }),
-      importMsg(16, 16, { size: 'big' }),
-      importMsg(4, 4, { size: { width: 2, height: 2 } }),
-    ];
-    for (const m of bad) {
-      c.send(m);
-      expect((await c.next()).type, JSON.stringify(m).slice(0, 80)).toBe('error');
-    }
-    expect(session.version).toBe(before);
-    expect(session.sprite.layers).toHaveLength(2);
-  });
-
-  test('palette full is an error', async () => {
-    const { session, port } = await web();
-    session.createSprite(2, 2, Array.from({ length: 255 }, (_, i) => `#${(i + 0x100001).toString(16).padStart(6, '0')}`));
-    const c = client(port);
-    await c.open;
-    await c.next();
-    c.send(importMsg(2, 2));
-    expect(await c.next()).toMatchObject({ type: 'error', message: expect.stringMatching(/palette full/) });
-    expect(session.history.entries()).toHaveLength(0);
-  });
-
-  test('with size it replaces the sprite at that size and clears history', async () => {
-    const { session, port } = await web();
-    const { call } = await connect(session);
-    const c = client(port);
-    await c.open;
-    await c.next();
-    await call('rect', { x: 0, y: 0, w: 2, h: 2, index: 1 });
-    await c.next();
-    c.send(importMsg(8, 4, { size: { width: 8, height: 4 }, name: 'new' }));
-    expect(await c.next()).toMatchObject({ type: 'snapshot', state: { sprite: { width: 8, height: 4 }, history: [] } });
-    expect(session.sprite.layers[0].name).toBe('new');
-    expect(session.history.entries()).toHaveLength(0);
-  });
-});
 
 describe('MCP App', () => {
   async function appClient(ui: boolean) {

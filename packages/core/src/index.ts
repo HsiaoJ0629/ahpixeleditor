@@ -5,4 +5,4 @@ export * from './render.js';
 export * from './protocol.js';
 export * from './file.js';
 export * from './aseprite.js';
-export * from './import.js';
+export * from './pixelart.js';

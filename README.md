@@ -22,11 +22,14 @@ contains none of its code.
 - Zoom in and out (up to 64×, less for big sprites so the canvas stays at most 4096 px) or fit to the window.
 - Change the canvas size (common sizes or custom; crop or extend at any of 9 anchors), undoable, in the editor or with `resize_canvas`.
 - Export an `.aseprite` file (layers, frames, palette) with **Export .aseprite** or the `export_aseprite` tool.
-- Import a picture as pixel art: **Import image** in the editor (any format your browser reads) or the
-  `import_image` tool (PNG). Pick a palette style (black & white, sepia, 4-shade green, 15-bit colour or
-  auto), colour count, dithering, fit or crop, and "white to transparent" for a plain white background.
-  At the current size it adds a layer (one undo step); at 16x16, 32x32, 64x64 or a custom size it starts
-  a new sprite instead. Photos usually need dithering to read at 32x32.
+- Rename (double-click the name, or ✎) and delete (🗑) layers, both undoable; or `rename_layer` / `delete_layer`.
+- **Import pixel art…** recreates a pixel-art image (PNG, JPG, or anything your browser opens) as a new
+  sprite, with a preview: it finds the pixel grid (fractional scales such as 5.12× too), takes one
+  colour per art pixel, clears a plain background and builds the palette. When the grid is found the
+  result is exact; for smoothly resized images, photos or art bigger than 256 px it scales to fit and
+  says the result is approximate. Claude has the same as `import_pixel_art` (PNG or JPEG).
+- When the import is not good enough, the `pixel_art_from_image` prompt has Claude recreate the image
+  by hand in a style you describe (see [Recreate an image in your own style](#recreate-an-image-in-your-own-style)).
 - Select an area (`M`) to limit the AI to it: its drawing only changes pixels inside the selection,
   and palette changes are refused until you clear it (`Esc`).
 
@@ -122,6 +125,34 @@ drew the result: `create_sprite(88, 123, palette)`, `add_layer("ninja")`, and 11
 `draw_pixel_map` calls of 12 rows each, so the editor played it back top to bottom and each band is
 one undo step.
 
+To do the same with your own image, give Claude this prompt (replace the path):
+
+```text
+Recreate this pixel-art image in ahpixeleditor as closely as possible: C:/path/to/reference.png
+
+1. Write a small throwaway script outside this project (Python with Pillow is fine) that:
+   - finds the image's pixel grid: how many image pixels make one art pixel;
+   - takes one colour per grid cell (the most common colour in the cell, not the average);
+   - makes the plain background transparent;
+   - reduces the colours to a palette of at most 16 colours (more only if the art needs it);
+   - prints the sprite size, the palette as #rrggbb, and the rows as a text grid with one
+     character per palette index ("." for transparent).
+2. Draw it with the ahpixeleditor tools: create_sprite(width, height, palette), add_layer with a
+   name, then draw_pixel_map in bands of about 12 rows, top to bottom.
+3. Check render_preview against the reference and fix any pixels that differ.
+```
+
+Since 0.3.0 the editor's **Import pixel art…** and the `import_pixel_art` tool do steps 1 and 2 for you.
+
+### Recreate an image in your own style
+
+The server also ships a prompt, `pixel_art_from_image`, for when the import is not what you want: a
+photo, a drawing, or pixel art in a different style. In Claude Code type
+`/mcp__ahpixeleditor__pixel_art_from_image`; in Claude Desktop pick it from the server's prompts. Give it
+the image path and, optionally, a style such as "16-bit RPG sprite, 32x32, 16 colours, dark outline,
+no dithering". Claude tries the import first, and otherwise designs the sprite itself and draws it with
+the tools, then checks it with `render_preview`.
+
 
 ## MCP tools
 
@@ -132,7 +163,7 @@ one undo step.
 | `set_palette(colors)` / `set_palette_color(index, color)` | Change the palette |
 | `draw_pixel_map(x, y, rows, legend)` | Draw a text grid; the main drawing tool |
 | `draw_pixels(points)`, `line(...)`, `rect(...)`, `fill(x, y, index)` | Basic drawing |
-| `add_layer(name)`, `select_layer(layer)` | Layers |
+| `add_layer(name)`, `select_layer(layer)`, `rename_layer(layer, name)`, `delete_layer(layer)` | Layers |
 | `add_frame(duration?, copy?)`, `select_frame(index)`, `set_frame_duration(index, duration)` | Frames |
 | `export_sprite_sheet(path, scale?)` | Save all frames side by side as one PNG |
 | `get_pixels(layer?, frame?)` | Read a layer back as a text grid |
@@ -141,8 +172,8 @@ one undo step.
 | `export_png(path, scale?)` | Save the current frame as a PNG |
 | `resize_canvas(width, height, anchor?)` | Crop or extend the canvas; the art stays at the anchor (default `center`) |
 | `export_aseprite(path)` | Save layers, frames and palette as an `.aseprite` file (uncompressed; no tags or slices) |
-| `import_image(path, style, colors?, dither?, mode?, whiteToTransparent?, name?, width?, height?)` | Turn a PNG into pixel art. `style` is `bw`, `sepia`, `green4`, `rgb15` or `auto` (`colors` 2..255, default 16); `mode` is `fit` (default) or `crop`. Without `width`/`height`: a new layer at the sprite size, one undo step, refused while an area is selected. With both (1..256): a new sprite, like `create_sprite` |
 | `open_editor()` | Show the editor inside the conversation (Claude Desktop and other MCP Apps clients only) |
+| `import_pixel_art(path, maxColors?, removeBackground?, pixelSize?, name?)` | Recreate a pixel-art PNG or JPEG as a new sprite (replaces the sprite, clears history); approximate when no grid is found |
 | `save(path)` / `load(path)` | Save the document to a `.json` file / open one (load replaces the sprite and clears history) |
 
 The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the

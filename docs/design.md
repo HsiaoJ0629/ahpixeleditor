@@ -212,6 +212,9 @@ Common rules
 | `fill(x, y, index)` | yes | `app.useTool{tool="paint_bucket"}`, contiguous, current layer sampling | |
 | `add_layer(name)` | yes | `Sprite:newLayer()` + `Layer.name` | Also makes it the current layer. |
 | `select_layer(id \| name)` | no | `app.layer = ...` | Name lookup takes the topmost match. |
+| `rename_layer(layer, name)` | yes | `Layer.name = ...` | Decision 22. |
+| `delete_layer(layer)` | yes | `Sprite:deleteLayer()` | Decision 20. |
+| `import_pixel_art(path, ...)` | yes, resets | (none) | Decision 21; approximate results and errors point to the `pixel_art_from_image` prompt. |
 | `add_frame(duration?, copy?)` | yes | `Sprite:newEmptyFrame()` / `Sprite:newFrame()` | Appends a frame; `copy: false` (default) = empty, `copy: true` = copy of the last frame's cels. `duration` defaults to 100 ms. Makes it current. |
 | `set_frame_duration(index, duration)` | yes | `Frame.duration = ...` | 1..65535 ms (decision 13). |
 | `export_sprite_sheet(path, scale?)` | no | `app.command.ExportSpriteSheet` | All frames left to right in one PNG (decision 13). |
@@ -224,7 +227,6 @@ Common rules
 | `save(path)` | no | `Sprite:saveAs(filename)` | Whole document as JSON (decision 5). |
 | `load(path)` | yes, resets | `app.open(filename)` | Like `create_sprite`: replaces the sprite, clears history (decision 5). |
 | `export_aseprite(path)` | no | `Sprite:saveCopyAs("x.aseprite")` | `.aseprite` / `.ase` path; whole document (decision 14, §8). |
-| `import_image(path, style, colors?, dither?, mode?, whiteToTransparent?, name?, width?, height?)` | yes, or resets | (none) | PNG only. Without `width`/`height`: adds one layer sized to the sprite, appends palette colours, refused while an AI area is set. With both: replaces the sprite like `create_sprite` (decision 15, §9). |
 | `open_editor()` | no | (none) | Only when the client renders MCP Apps; shows the editor in the conversation (decision 16, §10). |
 | `editor_sync(since, msgs)` | via `msgs` | (none) | App-only (hidden from the model): the embedded editor's channel (§10). |
 
@@ -267,10 +269,7 @@ type ClientMsg =
   | { type: 'revert.lastAi' }
   | { type: 'lock' } | { type: 'unlock' }
   | { type: 'select'; rect: Rect | null }                   // null clears; the server clamps it to the sprite
-  | { type: 'load'; text: string }                          // a save file; the server checks it, then resets like create_sprite
-  | { type: 'import'; name: string; frame: number; rgba: string; // rgba = base64, already fitted (§9)
-      style: PaletteStyle; colors?: number; dither: boolean; whiteToTransparent: boolean;
-      size?: { width: number; height: number } };           // given = new sprite of that size (reset); omitted = new layer, sprite-sized
+  | { type: 'load'; text: string };                         // a save file; the server checks it, then resets like create_sprite
 ```
 
 - Messages that change the document carry a version (`tx.applied.version`, or `state.version` in
@@ -353,20 +352,11 @@ type ClientMsg =
     (header, layer, palette and cel chunks) with raw, uncompressed cels, so the writer is a pure
     `core` function that the server (MCP tool) and the editor (download button) both call. No zlib,
     no new dependency. Tested with a small reader that lives only in the tests.
-15. **Import image:** adds one new layer to the current sprite, sized to the sprite, as one
-    transaction (append palette colours if needed, add the layer, set its pixels), so it is one undo
-    step. Not a new sprite: a reset would break "one call = one undo step". Pixel art size = sprite
-    size (Claude calls `create_sprite` first to pick it). The MCP tool reads PNG only (pngjs, already
-    a dependency) and is refused while an AI area is set; the editor decodes any format the browser
-    can read, fits it to the sprite size, and sends the pixels in one `import` message; the server
-    quantises and applies it, so both entry points run the same `core` code on the server's own
-    sprite. Limits: 4096 px per side, 32 MB file. Details in §9.
-    Amended (user's choice): import can instead make a **new sprite** from the image at a chosen
-    size (editor: 16×16, 32×32, 64×64 or custom; MCP: both `width` and `height` given, 1..256). That
-    path is a reset like `load` / `create_sprite`: not undoable, clears history and the AI area, so it
-    is allowed while an AI area is set; the editor asks for confirmation when there is history (same
-    as Open). The default ("Current size", no `width`/`height`) stays the one-undo-step layer import,
-    using the canvas size at import time (after any `resizeCanvas`).
+15. **Import image (removed):** an image import (resize, palette, dither; later a preview dialog and
+    `image-to-pixel` extras, decision 19) was built and then removed before release because the
+    results did not match the reference closely enough. Recreating a reference image is done by
+    Claude instead (README example "A ninja, recreated from a reference image"): a throwaway script
+    outside the project measures the pixel grid and colours, and the normal drawing tools draw it.
 16. **MCP App:** feasible in Claude Desktop (not Claude Code). The embedded editor talks only through
     the host's tool calls (an app-only `editor_sync` tool, polled), never to `localhost:7777`, so
     the WebSocket Origin check is unchanged and the server still owns the document. The tools and
@@ -378,7 +368,30 @@ type ClientMsg =
     x/y crop; undo keeps the old images. `resizeCmd(sprite, w, h, anchor)` turns one of 9 anchors
     into x/y (center splits extra space with floor). Any apply/undo/redo that changes the size clears
     the AI area. The AI's `resize_canvas` is refused while an AI area is set. Art is cropped or
-    padded, never scaled.
+    padded, never scaled. Resize undo keeps each cel's old image by reference (not by position), so
+    it stays right when a layer delete and its undo change the order of `sprite.cels`.
+19. **Import fidelity and image-to-pixel (removed):** see decision 15; no import code or
+    `image-to-pixel` dependency remains.
+20. **Delete layer:** `removeLayer {layerId}` is undoable (undo re-inserts the layer at its index and
+    restores its cels). The only layer and locked layers cannot be deleted. The AI's `delete_layer`
+    is refused while an AI area is set (it changes pixels outside it).
+21. **Import pixel art (0.3.0):** recovers the original pixels of an upscaled pixel-art image
+    (`core/src/pixelart.ts`, no dependencies), replacing decisions 15 and 19. Grid: first from colour
+    runs (pixel art runs are whole multiples of the pixel size; the largest size near the best score,
+    then the centre of its peak), else from edge strength (smallest candidate whose edge lines spread
+    over every residue mod 2, 3 and 5, and whose cells are uniform, clearly more than at double the
+    size). Cells: the most common 4-bit colour bucket of each cell's inner part. Background: flood from
+    the edges through light low-colour cells and the colour 75 % of ALL edge cells share. Palette:
+    median cut (default 40) plus up to 20 accent colours for badly matched groups. No grid, or art over
+    256 px at its own grid: the smallest scale that fits 256 px, reported as approximate
+    (`how: 'fitted'`). The result is a new sprite (a reset like `load`): the editor computes it in the
+    browser and sends it as an ordinary `load`, so no new protocol message; `import_pixel_art` reads
+    PNG (pngjs) or JPEG (`jpeg-js`, BSD-3-Clause, with its resolution and memory caps), 32 MB and
+    4096 px per side at most. Tested on eight real images (Wikimedia Commons and the user's own).
+22. **Rename layer and the recreate prompt (0.3.0):** renaming is `setLayerProps {name}` (undoable),
+    in the editor and as `rename_layer`. The server registers an MCP prompt, `pixel_art_from_image`
+    (image, style), with the recreate-by-hand recipe as the fallback when the import is not good
+    enough; import errors and approximate results point to it.
 
 ## 7. Editor (`packages/editor`)
 
@@ -472,106 +485,6 @@ without Aseprite. The final check is opening a file in Aseprite by hand.
 
 ---
 
-## 9. Import image (`core/src/import.ts`)
-
-```ts
-interface Rgba { width: number; height: number; data: Uint8Array } // 4 bytes per pixel, row-major, not premultiplied
-type FitMode = 'fit' | 'crop';
-type PaletteStyle = 'bw' | 'sepia' | 'green4' | 'rgb15' | 'auto';
-interface QuantizeOptions {
-  style: PaletteStyle;
-  colors?: number;              // 2..255, only for 'rgb15' and 'auto'; default 16
-  dither: boolean;              // Floyd–Steinberg
-  whiteToTransparent: boolean;  // near-white touching the edge becomes transparent
-}
-interface Quantized { colors: Hex[]; pixels: Int16Array } // -1 = transparent, else index into colors
-function fitImage(src: Rgba, width: number, height: number, mode: FitMode): Rgba;
-function quantize(img: Rgba, opts: QuantizeOptions): Quantized;
-// [setPalette (only if colours were appended), addLayer, setPixels (only if any pixel is opaque)]
-function importCmds(sprite: Sprite, img: Rgba, opts: QuantizeOptions,
-                    layerId: string, name: string, frame: number): Cmd[];
-// New-sprite import: img is already fitted to the new size. Palette = [DEFAULT_PALETTE[0], ...q.colors],
-// one layer L1 named `name`, one frame; pixels = colour index + 1 (transparent -> 0). Built directly,
-// not through commands, like deserializeSprite: the caller then resets the session with it.
-function spriteFromImage(img: Rgba, opts: QuantizeOptions, name: string): Sprite;
-```
-
-**Resize (`fitImage`).** Scale `s` = the smaller (`fit`) or larger (`crop`) of `width/src.width`
-and `height/src.height`; the scaled image is centred, offset `ox = (width − src.width·s)/2` (same
-for y). Output pixel (x, y) covers the source rectangle from `(x − ox)/s` to `(x + 1 − ox)/s`
-(same for y). Its colour is the average of the source pixels whose centres fall inside that
-rectangle, colour weighted by alpha, alpha a plain mean. If no centre falls inside (upscaling), take
-the source pixel under the rectangle's centre; if that centre is outside the source, the pixel is
-transparent (the letterbox). Finally alpha < 128 → fully transparent, else fully opaque.
-
-**Near-white → transparent.** Flood (4-connected) from every edge pixel through opaque pixels whose
-smallest channel is ≥ 240 and make them transparent. White enclosed by the subject (eyes,
-highlights) stays.
-
-**Palette styles** (descriptive names only, never console names; values are ours):
-
-| Style | UI name | Colours |
-|-------|---------|---------|
-| `bw` | Black & white | `#000000 #ffffff` |
-| `sepia` | Sepia | `#2b1d14 #4e3524 #7a5639 #a67c52 #cfa77a #f0dcb8` |
-| `green4` | 4-shade green | `#1e3b23 #3e6b35 #86a83f #c4d68a` |
-| `rgb15` | 15-bit colour | each channel snapped to 5 bits (`round(v·31/255)`, back with `round(q·255/31)`), then k-means to `colors`, centroids snapped again |
-| `auto` | Auto | k-means on the image to `colors` |
-
-**k-means** (deterministic, no randomness):
-1. Count each distinct opaque colour.
-2. If there are at most `k` distinct colours, use them all (most frequent first, ties by the
-   packed `0xRRGGBB` value, lowest first). Done.
-3. Start: the most frequent colour; then repeatedly add the distinct colour farthest from its
-   nearest chosen centre (ties: lowest packed value) until there are `k`.
-4. Repeat up to 20 times: give each distinct colour to its nearest centre (ties: lowest centre
-   index); move each centre to the count-weighted mean of its colours; a centre with no colours
-   stays put. Stop early when no colour changes centre.
-5. Round the centres, drop duplicates (keep the first), order by total count, highest first.
-
-Distance everywhere is squared RGB distance. Cost is `k × distinct colours × 20`, fine for
-sprite-sized input (≤ 65,536 pixels) and the default 16.
-
-**Mapping and dithering.** Without dither, each opaque pixel takes its nearest palette colour. With
-dither, Floyd–Steinberg in a float RGB buffer, rows top to bottom, left to right: clamp the
-pixel to 0..255, take the nearest colour, and push the difference to the right (7/16), below-left
-(3/16), below (5/16) and below-right (1/16) neighbours. Transparent pixels neither take nor pass
-on error; error aimed at them is dropped.
-
-**Palette merge (`importCmds`).** For each colour the quantised pixels actually use, in
-`Quantized.colors` order: reuse the sprite's palette slot ≥ 1 with exactly that colour, else
-append it. More than 256 colours in total throws `palette full: needs N new colours, M slots free`
-before any command is built. Existing pixels never change (the palette only grows). The pixels go
-on `frame` of the new layer; other frames of that layer stay empty.
-
-**Entry points.**
-- MCP `import_image(path, style, colors?, dither = false, mode = 'fit', whiteToTransparent = false,
-  name?)`: path must end in `.png`; file ≤ 32 MB (checked with `stat` before reading); the PNG
-  signature and the IHDR width/height (≤ 4096 each) are checked before pngjs decodes it; then
-  `fitImage` to the sprite size and `importCmds` on the AI's current frame. Refused while an AI area
-  is set (it changes the palette). One `author: 'ai'` transaction labelled `import <name>`; the new
-  layer becomes the AI's current layer. Name defaults to the file name without extension. Other
-  formats get "only PNG files can be imported by path; convert it, or use Import image in the
-  editor".
-- Editor: `createImageBitmap(file)` (PNG, JPEG, WebP, GIF first frame, whatever the browser reads),
-  refuse > 4096 px per side, draw to a canvas, `getImageData`, `fitImage` to the sprite size, send
-  `{type:'import', ...}` (§5) with its selected frame. The server checks the options and that `rgba`
-  decodes to exactly `width × height × 4` bytes for the current sprite (a sprite replaced in between
-  fails this), then runs `importCmds` on its own sprite as one `author: 'user'` transaction. Quantising
-  on the server, not in the browser, means the palette merge always sees the real palette, and the
-  user action needs no lock (it is a single message, like a click). Not clipped by the AI area.
-- New-sprite mode (decision 15 amendment). MCP: `width` and `height` both given or both omitted
-  (one alone is an error), each 1..256; `fitImage` to that size, `spriteFromImage`, then the same
-  reset as `create_sprite` (snapshot broadcast, history and AI area cleared, current layer L1,
-  frame 0); waits for the user lock like `create_sprite`. Editor: a size selector (Current size,
-  16×16, 32×32, 64×64, custom w×h); any choice but Current size fits to that size and sends
-  `import` with `size`; the server checks `rgba` is `size.width × size.height × 4` bytes, then resets
-  like `load`. The editor confirms first when history is not empty.
-- No new dependency: JPEG by path would need one (e.g. jpeg-js); not worth it while the editor
-  covers other formats.
-
----
-
 ## 10. MCP App (embedded editor)
 
 Research, as of 2026-11 (sources: the [MCP Apps spec 2026-01-26](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx),
@@ -622,7 +535,7 @@ Design:
 - **Trust:** without the apps extension the tools are disabled (not listed, not callable). With it,
   the server cannot tell an app call from a model call; it relies on the host honouring
   `visibility: ['app']`. A host that ignored it would let the model act as the user (draw outside
-  the AI area, clear the selection, load/import, revert). `lock`/`unlock` are refused either way.
+  the AI area, clear the selection, load, revert). `lock`/`unlock` are refused either way.
 - **Editor app mode**: inline `if (this.app)` branches in `Store`. App mode uses the `App` client
   from ext-apps, polls `editor_sync` every 300 ms (one call in flight at a time), sends queued
   messages with the next poll, polls with `since: -1` first and on any version gap to get a

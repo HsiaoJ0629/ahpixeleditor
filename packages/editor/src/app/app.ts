@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, viewChild } from '@angular/core';
-import { getCel, ANCHORS, fitImage, PALETTE_STYLES, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type FitMode, type PaletteStyle, type PixelPoint, type Point, type Rect } from '@ahpixeleditor/core';
-import { frameAt, importSize, maxZoom, onionFrames, segment, stepZoom, strokeCmd, toBase64, zoomFor } from './logic';
+import { getCel, ANCHORS, detectGrid, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
+import { frameAt, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
@@ -70,6 +70,24 @@ export class App {
       const a = this.animFrame(), anim = a !== null && a < this.frames().length ? a : null; // undo may remove frames mid-play
       const onion = anim === null && this.onion() ? onionFrames(this.frames().length, this.frame()) : [];
       this.draw(anim ?? this.frame(), this.preview(), this.dragRect() ?? this.store.selection(), onion);
+    });
+    effect(() => {
+      // Rename: focus the name box and select its text when it appears.
+      const el = this.nameInput()?.nativeElement;
+      if (el) { el.focus(); el.select(); }
+    });
+    effect(() => {
+      // Pixel-art import preview: the result, scaled up on a checkerboard.
+      const art = this.pixelArt(), el = this.pixelCanvas()?.nativeElement;
+      if (!art || !el) return;
+      const { width: w, height: h } = art, k = Math.max(1, Math.floor(320 / Math.max(w, h)));
+      el.width = w * k; el.height = h * k;
+      const ctx = el.getContext('2d')!;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const p = art.pixels[y * w + x];
+        ctx.fillStyle = p >= 0 ? art.colors[p] : (x + y) % 2 ? '#cfcfcf' : '#f4f4f4';
+        ctx.fillRect(x * k, y * k, k, k);
+      }
     });
     effect(() => {
       // Keep the colour index inside the palette.
@@ -330,41 +348,73 @@ export class App {
     this.store.send({ type: 'load', text: await file.text() });
   }
 
-  // ---- import image (the browser decodes and fits it; the server quantises and applies it, so the palette merge sees the real palette)
+  // ---- import pixel art: a dialog with a preview; the result is sent as an ordinary Open (load)
+  private readonly pixelDlg = viewChild.required<ElementRef<HTMLDialogElement>>('pixelDlg');
+  private readonly pixelCanvas = viewChild<ElementRef<HTMLCanvasElement>>('pixelPreview');
+  readonly pixelSrc = signal<{ name: string; image: Rgba } | null>(null);
+  readonly pixelErr = signal<string | null>(null);
+  /** Same advice as the server's PROMPT_TIP: the skill-like MCP prompt that recreates an image by hand. */
+  readonly promptTip = 'Tip: for a closer result or a particular style, ask Claude to use the "pixel_art_from_image" prompt '
+    + '(in Claude Code: /mcp__ahpixeleditor__pixel_art_from_image), and tell it the style you want.';
+  readonly pixelColors = signal(40);
+  readonly pixelBg = signal(true);
+  readonly pixelSize = signal<number | null>(null); // null = detect
+  /** Grid detection is the slow step, so it only reruns when the image changes. */
+  private readonly pixelGrid = computed(() => { const src = this.pixelSrc(); return src ? detectGrid(src.image) : null; });
+  readonly pixelResult = computed((): PixelArt | string | null => {
+    const src = this.pixelSrc();
+    if (!src) return null;
+    try {
+      return pixelArtFromImage(src.image, {
+        maxColors: this.pixelColors(), removeBackground: this.pixelBg(), pixelSize: this.pixelSize() ?? undefined, detected: this.pixelGrid(),
+      });
+    } catch (e) { return (e as Error).message; }
+  });
+  readonly pixelArt = computed(() => { const r = this.pixelResult(); return r && typeof r !== 'string' ? r : null; });
+  readonly pixelError = computed(() => { const r = this.pixelResult(); return typeof r === 'string' ? r : null; });
 
-  readonly styles: { id: PaletteStyle; label: string }[] = PALETTE_STYLES.map((id) => ({ id, label: { bw: 'Black & white', sepia: 'Sepia', green4: '4-shade green', rgb15: '15-bit colour', auto: 'Auto' }[id] }));
-  readonly importStyle = signal<PaletteStyle>('auto');
-  readonly importSizeChoice = signal('current');
-  readonly importW = signal('32');
-  readonly importH = signal('32');
-  readonly importColors = signal('16');
-  readonly importFit = signal<FitMode>('fit');
-  readonly importDither = signal(false);
-  readonly importWhite = signal(false);
+  openPixelArt(): void { this.pixelDlg().nativeElement.showModal(); }
+  closePixelArt(): void { this.pixelDlg().nativeElement.close(); }
+  /** On every close (Cancel, Esc, Import): forget the image and the per-image settings. */
+  resetPixelArt(): void { this.pixelSrc.set(null); this.pixelSize.set(null); this.pixelErr.set(null); }
+  setPixelSize(v: string): void { const n = Number(v); this.pixelSize.set(v.trim() && n >= 1 && n <= 256 ? n : null); }
+  setPixelColors(v: string): void { const n = Math.round(Number(v)); if (n >= 2 && n <= 247) this.pixelColors.set(n); }
 
-  async importImage(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0], s = this.store.sprite;
+  async choosePixelFile(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
     input.value = '';
-    if (!file || !s) return;
-    this.store.error.set(null);
-    let size: ReturnType<typeof importSize>;
-    try { size = importSize(this.importSizeChoice(), Number(this.importW()), Number(this.importH())); } catch (e) { this.store.error.set((e as Error).message); return; }
-    if (size && this.store.history().length && !confirm('Importing at a new size replaces the sprite and clears the undo history. Continue?')) return;
+    if (!file) return;
+    this.pixelErr.set(null);
     let bmp: ImageBitmap;
-    try { bmp = await createImageBitmap(file); } catch { this.store.error.set('this browser cannot read that image'); return; }
-    if (bmp.width > 4096 || bmp.height > 4096) { bmp.close(); this.store.error.set(`image is ${bmp.width}×${bmp.height}; the limit is 4096 px per side`); return; }
+    try { bmp = await createImageBitmap(file); } catch { this.pixelErr.set('this browser cannot read that image'); return; }
+    if (bmp.width > 4096 || bmp.height > 4096) { bmp.close(); this.pixelErr.set(`image is ${bmp.width}×${bmp.height}; the limit is 4096 px per side`); return; }
     const c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext('2d')!;
     ctx.drawImage(bmp, 0, 0);
     const { width, height } = bmp;
     bmp.close();
     const px = ctx.getImageData(0, 0, width, height).data;
-    const fitted = fitImage({ width, height, data: new Uint8Array(px.buffer, px.byteOffset, px.length) }, size?.width ?? s.width, size?.height ?? s.height, this.importFit());
-    this.wantNewLayer = !size; // a new-size import resets instead
-    this.store.send({
-      type: 'import', name: file.name.replace(/[.][^.]*$/, '') || 'image', frame: this.frame(), rgba: toBase64(fitted.data),
-      style: this.importStyle(), colors: Number(this.importColors()) || undefined, dither: this.importDither(), whiteToTransparent: this.importWhite(), size: size ?? undefined,
-    });
+    this.pixelSrc.set({ name: file.name.replace(/[.][^.]*$/, '') || 'image', image: { width, height, data: new Uint8Array(px.buffer, px.byteOffset, px.length) } });
   }
+
+  importPixelArt(): void {
+    const art = this.pixelArt(), src = this.pixelSrc();
+    if (!art || !src) return;
+    if (this.store.history().length && !confirm('Importing replaces the sprite and clears the undo history. Continue?')) return;
+    this.store.error.set(null);
+    this.closePixelArt();
+    this.store.send({ type: 'load', text: serializeSprite(spriteFromPixelArt(art, src.name)) });
+  }
+
+  readonly renaming = signal<string | null>(null); // id of the layer whose name is being edited
+  private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
+  rename(layerId: string, name: string): void {
+    if (this.renaming() !== layerId) return; // Enter then blur: only the first one counts
+    this.renaming.set(null);
+    const old = this.layers().find((l) => l.id === layerId)?.name, next = name.trim().slice(0, 200);
+    if (next && next !== old) this.submit(`rename layer ${old} to ${next}`, [{ type: 'setLayerProps', layerId, name: next }]);
+  }
+
+  removeLayer(layerId: string, name: string): void { this.submit(`delete layer ${name}`, [{ type: 'removeLayer', layerId }]); }
 
   clearSelection(): void { this.store.send({ type: 'select', rect: null }); }
 

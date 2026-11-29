@@ -1,5 +1,4 @@
 import { deserializeSprite, type ClientMsg, type Cmd, type ServerMsg } from '@ahpixeleditor/core';
-import { handleImport } from './import.js';
 import type { Session } from './session.js';
 
 /** Runs one editor request (WebSocket or editor_sync). Throws on bad input; `holder` owns the user lock. */
@@ -31,7 +30,6 @@ export function handleMessage(session: Session, holder: unknown, msg: ClientMsg,
       if (typeof msg.text !== 'string') throw new Error('load needs the file text');
       session.replace(deserializeSprite(msg.text));
       break;
-    case 'import': handleImport(session, msg); break;
     default: throw new Error(`unknown message type ${JSON.stringify((msg as { type?: unknown })?.type)}`);
   }
 }

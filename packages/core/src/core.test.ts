@@ -413,3 +413,40 @@ describe('resizeCanvas', () => {
     expect(() => executeCmd(s, { type: 'resizeCanvas', width: 0, height: 1, x: 0, y: 0 })).toThrow(/width/);
   });
 });
+
+describe('removeLayer', () => {
+  test('deletes the layer and its cels on every frame; undo puts it back in place', () => {
+    const s = createSprite(2, 1);
+    for (const c of [
+      { type: 'addFrame', duration: 100, copy: false }, { type: 'addLayer', id: 'B', name: 'b' }, { type: 'addLayer', id: 'C', name: 'c' },
+      { type: 'setPixels', layerId: 'B', frame: 1, points: [{ x: 1, y: 0, index: 3 }] },
+    ] as Cmd[]) executeCmd(s, c);
+    const before = snapshot(s);
+    const u = executeCmd(s, { type: 'removeLayer', layerId: 'B' });
+    expect(s.layers.map((l) => l.id)).toEqual([L, 'C']);
+    expect(s.cels.some((c) => c.layerId === 'B')).toBe(false);
+    undoCmd(s, u);
+    expect(s.layers.map((l) => l.id)).toEqual([L, 'B', 'C']);
+    expect(px(s, 1, 0, 'B', 1)).toBe(3);
+    expect(s.cels).toHaveLength(6); // 3 layers x 2 frames
+    expect(snapshot({ ...s, cels: [] })).toBe(snapshot({ ...(JSON.parse(before) as Sprite), cels: [] }));
+  });
+  test('refuses the only layer and a locked layer', () => {
+    const s = createSprite(2, 2);
+    expect(() => executeCmd(s, { type: 'removeLayer', layerId: L })).toThrow(/only layer/);
+    executeCmd(s, { type: 'addLayer', id: 'B', name: 'b' });
+    executeCmd(s, { type: 'setLayerProps', layerId: 'B', locked: true });
+    expect(() => executeCmd(s, { type: 'removeLayer', layerId: 'B' })).toThrow(/locked/);
+  });
+  test('resize, delete, undo, undo: every layer gets its own image back', () => {
+    const s = createSprite(2, 1);
+    const h = new History(s);
+    h.apply(tx([{ type: 'addLayer', id: 'B', name: 'b' }]));
+    h.apply(tx([{ type: 'setPixels', layerId: L, frame: 0, points: [{ x: 0, y: 0, index: 1 }] }, { type: 'setPixels', layerId: 'B', frame: 0, points: [{ x: 1, y: 0, index: 2 }] }]));
+    h.apply(tx([{ type: 'resizeCanvas', width: 4, height: 1, x: 0, y: 0 }]));
+    h.apply(tx([{ type: 'removeLayer', layerId: L }]));
+    h.undo(); // L comes back, its cel now last in the list
+    h.undo(); // the resize undo must still match images to their own cels
+    expect([px(s, 0, 0, L), px(s, 1, 0, L), px(s, 0, 0, 'B'), px(s, 1, 0, 'B')]).toEqual([1, 0, 0, 2]);
+  });
+});
