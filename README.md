@@ -79,6 +79,12 @@ npm run build
 The repo ships a `.mcp.json`, so starting `claude` in the repo folder offers the `ahpixeleditor`
 server (built from source). Approve it when asked, or run `/mcp`.
 
+### The editor inside Claude Desktop
+
+Claude Desktop can show the editor inside the conversation (an MCP App). Ask Claude to "open the pixel editor" (it calls the `open_editor` tool). What Claude draws appears there within about a second, and you can draw in it too. It talks to the server through Claude Desktop, not through the network. Claude Code does not show embedded apps; use the browser editor at http://localhost:7777 there. The browser editor keeps working next to the embedded one.
+Two differences in the embedded editor: AI calls do not wait while you draw a stroke (there is no
+lock), and the hidden tool it syncs through relies on Claude Desktop keeping it away from the model.
+
 ## Use it
 
 1. Start a Claude session with the server connected. The server starts with it.
@@ -134,6 +140,7 @@ one undo step.
 | `resize_canvas(width, height, anchor?)` | Crop or extend the canvas; the art stays at the anchor (default `center`) |
 | `export_aseprite(path)` | Save layers, frames and palette as an `.aseprite` file (uncompressed; no tags or slices) |
 | `import_image(path, style, colors?, dither?, mode?, whiteToTransparent?, name?, width?, height?)` | Turn a PNG into pixel art. `style` is `bw`, `sepia`, `green4`, `rgb15` or `auto` (`colors` 2..255, default 16); `mode` is `fit` (default) or `crop`. Without `width`/`height`: a new layer at the sprite size, one undo step, refused while an area is selected. With both (1..256): a new sprite, like `create_sprite` |
+| `open_editor()` | Show the editor inside the conversation (Claude Desktop and other MCP Apps clients only) |
 | `save(path)` / `load(path)` | Save the document to a `.json` file / open one (load replaces the sprite and clears history) |
 
 The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the

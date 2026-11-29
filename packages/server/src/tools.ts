@@ -3,6 +3,7 @@ import { basename, extname } from 'node:path';
 import { ANCHORS, deserializeSprite, fitImage, getCel, importCmds, isDrawCmd, PALETTE_STYLES, resizeCmd, serializeSprite, spriteFromImage, toAseprite, type Cmd, type Entry, type QuantizeOptions } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { addApp } from './app.js';
 import { readPng } from './import.js';
 import { clampScale, encodePng, encodeSheetPng } from './png.js';
 import { BusyError, type Session } from './session.js';
@@ -25,7 +26,7 @@ const text = (t: string): Text => ({ content: [{ type: 'text', text: t }] });
 const changedPixels = (e: Entry) =>
   e.undo.reduce((n, u) => n + (u.kind === 'pixels' ? u.changes.length : 0), 0);
 
-export function createMcpServer(session: Session): McpServer {
+export function createMcpServer(session: Session, editorDir?: string): McpServer {
   const server = new McpServer({ name: 'ahpixeleditor', version: '0.2.0' });
 
   const resolveTarget = (layer?: string, frame?: number) => {
@@ -281,6 +282,14 @@ export function createMcpServer(session: Session): McpServer {
       return importCmds(s, fitImage(src, s.width, s.height, mode), opts, (id = session.newLayerId()), label, session.currentFrame());
     }, () => session.selectLayer(id));
   });
+
+  // MCP App tools exist only for clients that declare MCP Apps support (decision 16).
+  if (editorDir) {
+    const enableApp = addApp(server, session, editorDir);
+    server.server.oninitialized = () => {
+      if (server.server.getClientCapabilities()?.extensions?.['io.modelcontextprotocol/ui']) enableApp();
+    };
+  }
 
   return server;
 }

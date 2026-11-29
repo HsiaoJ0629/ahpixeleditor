@@ -30,8 +30,9 @@ Apache-2.0, 0BSD). The main ones:
 | `@angular/*` | editor | MIT |
 | `rxjs` | editor | Apache-2.0 |
 | `tslib` | editor | 0BSD |
+| `@modelcontextprotocol/ext-apps` | editor (bundled into the built editor, for the MCP App) | MIT per its `package.json`; its LICENSE file says new contributions are Apache-2.0 (both permissive) |
 
-The built editor (`packages/editor/dist`) bundles Angular, rxjs and tslib. `ng build` writes their
+The built editor (`packages/editor/dist`) bundles Angular, rxjs, tslib and `@modelcontextprotocol/ext-apps` (with the `@modelcontextprotocol/sdk`, `zod` and `zod-to-json-schema` code it uses). `ng build` writes their
 licence texts to `packages/editor/dist/3rdpartylicenses.txt` (in the npm package `ahpixeleditor`:
 `editor/3rdpartylicenses.txt`); keep that file with any copy of the built editor you distribute.
 

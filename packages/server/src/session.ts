@@ -3,6 +3,8 @@ import {
   type Cmd, type Entry, type Hex, type Layer, type Rect, type ServerMsg, type Sprite, type State,
 } from '@ahpixeleditor/core';
 
+const LOG_SIZE = 200;
+
 export class BusyError extends Error {
   constructor() { super('busy'); }
 }
@@ -20,6 +22,7 @@ export class Session {
   private lockHolder: unknown = null;
   private unlockWaiters: (() => void)[] = [];
   private listeners = new Set<(msg: ServerMsg) => void>();
+  private log: { version: number; msg: ServerMsg }[] = []; // the last LOG_SIZE versioned broadcasts
 
   constructor(readonly lockTimeoutMs = 5000) {
     this.reset(createSprite(16, 16));
@@ -32,7 +35,21 @@ export class Session {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
-  private emit(msg: ServerMsg): void { this.listeners.forEach((fn) => fn(msg)); }
+  private emit(msg: ServerMsg): void {
+    const version = msg.type === 'tx.applied' ? msg.version : 'state' in msg ? msg.state.version : undefined;
+    // A full-state message supersedes everything before it, so the log restarts there: at most one
+    // full state is kept, and a client further behind gets a snapshot (messagesSince returns null).
+    if (version !== undefined && msg.type !== 'tx.applied') this.log = [];
+    if (version !== undefined) { this.log.push({ version, msg }); if (this.log.length > LOG_SIZE) this.log.shift(); }
+    this.listeners.forEach((fn) => fn(msg));
+  }
+
+  /** Versioned broadcasts after `since` (for polling clients), or null if the log no longer reaches back that far. */
+  messagesSince(since: number): ServerMsg[] | null {
+    if (!Number.isInteger(since) || since < 0 || since > this.version) return null;
+    const rest = this.log.filter((e) => e.version > since);
+    return rest.length === this.version - since ? rest.map((e) => e.msg) : null;
+  }
 
   state(): State { return stateOf(this.version, this.history, this.selection); }
 

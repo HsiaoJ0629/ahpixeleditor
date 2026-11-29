@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import { deserializeSprite, type ClientMsg, type Cmd, type ServerMsg } from '@ahpixeleditor/core';
+import type { ClientMsg, ServerMsg } from '@ahpixeleditor/core';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { handleImport } from './import.js';
+import { handleMessage } from './messages.js';
 import type { Session } from './session.js';
 
 const TYPES: Record<string, string> = {
@@ -72,45 +72,12 @@ export function startWeb(session: Session, { port, host = '127.0.0.1', editorDir
     ws.on('error', (e) => { console.error('ws error:', e.message); ws.terminate(); });
     ws.on('message', (data) => {
       try {
-        handle(ws, JSON.parse(String(data)) as ClientMsg);
+        handleMessage(session, ws, JSON.parse(String(data)) as ClientMsg, (m) => send(ws, m));
       } catch (e) {
         send(ws, { type: 'error', message: e instanceof Error ? e.message : String(e) });
       }
     });
   });
-
-  function handle(ws: WebSocket, msg: ClientMsg): void {
-    switch (msg?.type) {
-      case 'tx.submit': {
-        if (typeof msg.label !== 'string' || !Array.isArray(msg.cmds)) throw new Error('tx.submit needs label and cmds');
-        // The server picks layer ids; never trust the editor's. Later commands in the same
-        // transaction that name the client's id are pointed at the server's.
-        const ids = new Map<string, string>();
-        const cmds = msg.cmds.map((c: Cmd) => {
-          if (c?.type === 'addLayer') {
-            const id = session.newLayerId();
-            ids.set(c.id, id);
-            return { ...c, id };
-          }
-          return c && 'layerId' in c && ids.has(c.layerId) ? { ...c, layerId: ids.get(c.layerId)! } : c;
-        });
-        session.apply(msg.label, 'user', cmds);
-        break;
-      }
-      case 'undo': session.undo(); break;
-      case 'redo': session.redo(); break;
-      case 'revert.lastAi': session.revertLastAi(); break;
-      case 'lock': if (!session.lock(ws)) send(ws, { type: 'lock.denied' }); break;
-      case 'unlock': session.unlock(ws); break;
-      case 'select': session.setSelection(msg.rect ?? null); break;
-      case 'load':
-        if (typeof msg.text !== 'string') throw new Error('load needs the file text');
-        session.replace(deserializeSprite(msg.text));
-        break;
-      case 'import': handleImport(session, msg); break;
-      default: throw new Error(`unknown message type ${JSON.stringify((msg as { type?: unknown })?.type)}`);
-    }
-  }
 
   return new Promise((resolve, reject) => {
     http.once('error', (e: NodeJS.ErrnoException) => {

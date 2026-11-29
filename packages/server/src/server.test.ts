@@ -267,6 +267,19 @@ describe('MCP tools', () => {
     expect(performance.now() - t).toBeLessThan(1500);
   });
 
+  test('sync log keeps at most one full state: undo restarts it', () => {
+    const session = new Session();
+    const px = (x: number) => [{ type: 'setPixels' as const, layerId: 'L1', frame: 0, points: [{ x, y: 0, index: 1 }] }];
+    for (const x of [0, 1, 2]) session.apply('p', 'user', px(x));
+    const v = session.version;
+    expect(session.messagesSince(v - 2)!.map((m) => m.type)).toEqual(['tx.applied', 'tx.applied']);
+    session.undo();
+    expect(session.messagesSince(v)!.map((m) => m.type)).toEqual(['tx.undone']);
+    expect(session.messagesSince(v - 1)).toBeNull(); // behind the full state: the client gets a snapshot
+    session.apply('p', 'user', px(3));
+    expect(session.messagesSince(v)!.map((m) => m.type)).toEqual(['tx.undone', 'tx.applied']);
+  });
+
   test('drawing on a locked layer is an MCP error', async () => {
     const { session, call } = await connect();
     session.apply('lock', 'user', [{ type: 'setLayerProps', layerId: 'L1', locked: true }]);
@@ -657,5 +670,79 @@ describe('WebSocket import', () => {
     expect(await c.next()).toMatchObject({ type: 'snapshot', state: { sprite: { width: 8, height: 4 }, history: [] } });
     expect(session.sprite.layers[0].name).toBe('new');
     expect(session.history.entries()).toHaveLength(0);
+  });
+});
+
+describe('MCP App', () => {
+  async function appClient(ui: boolean) {
+    const dir = await mkdtemp(join(tmpdir(), 'ahp-editor-'));
+    await writeFile(join(dir, 'index.html'), '<!doctype html><html><head><link rel="stylesheet" href="a.css" media="print"><noscript><link rel="stylesheet" href="a.css"></noscript></head><body><script src="m.js" type="module"></script></body></html>');
+    await writeFile(join(dir, 'a.css'), 'body{color:red}');
+    await writeFile(join(dir, 'm.js'), 'const s = "</script>$&";');
+    const session = new Session();
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createMcpServer(session, dir).connect(a);
+    const client = new Client({ name: 'test', version: '0' }, { capabilities: ui ? { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } } as never : {} });
+    await client.connect(b);
+    await new Promise((r) => setTimeout(r, 20)); // the server handles `initialized` after connect resolves
+    const sync = async (since: number, msgs: unknown[] = []) => {
+      const r = await client.callTool({ name: 'editor_sync', arguments: { since, msgs } }) as { structuredContent: { msgs: ServerMsg[] } };
+      return r.structuredContent.msgs;
+    };
+    return { session, client, sync };
+  }
+
+  test('without the UI capability nothing is listed or callable', async () => {
+    const { client } = await appClient(false);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).not.toContain('open_editor');
+    expect(names).not.toContain('editor_sync');
+    expect((await client.listResources()).resources).toHaveLength(0);
+    expect(await client.callTool({ name: 'editor_sync', arguments: { since: 0, msgs: [] } }).then((r) => r.isError, () => true)).toBe(true);
+    await expect(client.readResource({ uri: 'ui://ahpixeleditor/editor' })).rejects.toThrow();
+  });
+
+  test('with it the tools and a self-contained resource are available', async () => {
+    const { client } = await appClient(true);
+    const tools = (await client.listTools()).tools;
+    expect(tools.find((t) => t.name === 'open_editor')?._meta).toMatchObject({ ui: { resourceUri: 'ui://ahpixeleditor/editor' } });
+    expect(tools.find((t) => t.name === 'editor_sync')?._meta).toMatchObject({ ui: { visibility: ['app'] } });
+    expect((await client.listResources()).resources.map((r) => r.uri)).toEqual(['ui://ahpixeleditor/editor']);
+    const c = (await client.readResource({ uri: 'ui://ahpixeleditor/editor' })).contents[0] as { mimeType: string; text: string };
+    expect(c.mimeType).toBe('text/html;profile=mcp-app');
+    expect(c.text).toMatch(/^<!doctype html><html><head><script>window.ahpixeleditorApp = true<\/script>/);
+    expect(c.text).toContain('<style>body{color:red}</style>');
+    expect(c.text).toContain('const s = "<\\/script>$&";'); // inlined verbatim, script end escaped
+    expect(c.text).not.toMatch(/\b(src|href)=/);
+  });
+
+  test('editor_sync: snapshot when since is unknown, only newer messages otherwise', async () => {
+    const { session, sync } = await appClient(true);
+    // A fresh server (version 0, never reset): the editor's first poll (since -1) still gets the sprite.
+    expect(await sync(-1)).toMatchObject([{ type: 'snapshot', state: { version: 0, sprite: { width: 16 } } }, { type: 'selection' }]);
+    const rect = { type: 'rect', layerId: 'L1', frame: 0, x: 0, y: 0, w: 2, h: 2, index: 1, filled: true };
+    session.apply('a', 'ai', [rect]);
+    session.apply('b', 'ai', [{ ...rect, index: 2 }]);
+    expect((await sync(-1)).map((m) => m.type)).toEqual(['snapshot', 'selection']);
+    expect((await sync(99)).map((m) => m.type)).toEqual(['snapshot', 'selection']);
+    const m = await sync(1);
+    expect(m.map((x) => x.type)).toEqual(['tx.applied', 'selection']);
+    expect((m[0] as { tx: { label: string } }).tx.label).toBe('b');
+    expect((await sync(2)).map((x) => x.type)).toEqual(['selection']);
+    for (let i = 0; i < 205; i++) session.apply('c', 'ai', [rect]);
+    expect((await sync(1))[0].type).toBe('snapshot'); // older than the 200-entry log
+    expect((await sync(session.version - 3)).filter((x) => x.type === 'tx.applied')).toHaveLength(3);
+  });
+
+  test('editor_sync runs messages like the WebSocket: one user step, bad input is an error msg', async () => {
+    const { session, sync } = await appClient(true);
+    const cmd = { type: 'rect', layerId: 'L1', frame: 0, x: 0, y: 0, w: 2, h: 2, index: 1, filled: true };
+    const r = await sync(0, [{ type: 'tx.submit', label: 'stroke', cmds: [cmd] }]);
+    expect(session.history.entries().map((e) => e.tx.author)).toEqual(['user']);
+    expect(r.map((x) => x.type)).toEqual(['tx.applied', 'selection']);
+    const bad = await sync(1, [{ type: 'tx.submit', label: 'x', cmds: [{ ...cmd, layerId: 'nope' }] }, { type: 'bogus' }, { type: 'lock' }, { type: 'undo' }]);
+    expect(bad.filter((x) => x.type === 'error')).toHaveLength(3);
+    expect(session.history.entries()).toHaveLength(0); // the final undo worked
+    expect(bad.map((x) => x.type)).toContain('tx.undone');
   });
 });

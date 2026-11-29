@@ -597,8 +597,9 @@ Design:
   connection we already have: no new network surface, no Origin change, the server still owns the
   document.
 - **Only for clients that support it.** The server registers the app tools and resource only when
-  the client's initialize capabilities include `extensions['io.modelcontextprotocol/ui']` (added
-  after initialize, with `tools/list_changed`). Claude Code and other clients see no extra tools.
+  the client's initialize capabilities include `extensions['io.modelcontextprotocol/ui']` (registered disabled at
+  startup and enabled after initialize, which sends `tools/list_changed`: the SDK cannot add the
+  resources capability once connected, and a disabled tool is neither listed nor callable). Claude Code and other clients see no extra tools.
   This also matters for safety: `editor_sync` submits `author: 'user'` transactions, so it must only
   exist where the host hides it from the model.
 - **`open_editor()`**: model-visible, linked to `ui://ahpixeleditor/editor`, changes nothing,
@@ -606,17 +607,27 @@ Design:
 - **Resource `ui://ahpixeleditor/editor`**: the built editor's `index.html` with every
   `<script src>` and stylesheet `<link>` replaced by its file's contents, plus a first
   `<script>window.ahpixeleditorApp = true</script>` that switches the editor to app mode. Built
-  on each read (it is small and stays in step with the built editor). No CSP needed.
+  on each read (it is small and stays in step with the built editor). No CSP needed. The editor build
+  (`packages/editor/bundle.mjs`) folds Angular's `chunk-*.js` files into the main bundle, because
+  relative imports cannot load from an inlined script.
 - **`editor_sync({ since: number, msgs: ClientMsg[] })`**, visibility `['app']`: the server runs each
   `msgs` entry through the same handler as a WebSocket message (author `user`, same checks), then
   returns `{ msgs: ServerMsg[] }` in `structuredContent`: replies to this call (`error`), then every
-  versioned broadcast with `version > since` from a ring buffer of the last 200 broadcasts, or one
-  fresh `snapshot` if `since` is older than the buffer or newer than the current version (server
-  restarted); then the current `selection`. The editor applies them with its existing handler.
-- **Editor app mode**: `Store` gets a small transport seam (send `ClientMsg`, deliver `ServerMsg`).
-  App mode uses the `App` client from ext-apps, polls `editor_sync` every 300 ms (one call in
-  flight at a time), sends queued messages with the next poll, and on a version gap polls with
-  `since: -1` to get a snapshot.
+  versioned broadcast with `version > since` from a log of up to 200 broadcasts that restarts at each
+  full-state message (so it holds at most one full state), or one fresh `snapshot` if `since` is
+  older than the log, `-1`, or newer than the current version (server restarted); then the current
+  `selection`. The editor applies them with its existing handler. One call may carry up to 100
+  user actions, each its own transaction: this is the editor's transport, not a model action, so
+  "one tool call = one transaction" does not apply to it.
+- **Trust:** without the apps extension the tools are disabled (not listed, not callable). With it,
+  the server cannot tell an app call from a model call; it relies on the host honouring
+  `visibility: ['app']`. A host that ignored it would let the model act as the user (draw outside
+  the AI area, clear the selection, load/import, revert). `lock`/`unlock` are refused either way.
+- **Editor app mode**: inline `if (this.app)` branches in `Store`. App mode uses the `App` client
+  from ext-apps, polls `editor_sync` every 300 ms (one call in flight at a time), sends queued
+  messages with the next poll, polls with `since: -1` first and on any version gap to get a
+  snapshot. A failed poll drops its queued messages (a resend could apply them twice), shows the
+  error and clears the stroke preview.
 - **No user lock in app mode.** A poll is not a connection, so a closed iframe could never release
   the lock. `shortcut: the AI may draw during an embedded-editor stroke (the stroke is still one
   transaction); add a lock that expires unless polls renew it if that bites.`

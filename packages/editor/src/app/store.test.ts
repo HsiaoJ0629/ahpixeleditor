@@ -102,3 +102,29 @@ test('selection follows the server', () => {
   ws.recv({ type: 'snapshot', state: stateOf(1, new History(createSprite(8, 8))) });
   expect(store.selection()).toBeNull();
 });
+
+// ---- app mode (embedded in Claude): polls the editor_sync tool, no WebSocket, no lock
+const callTool = vi.hoisted(() => vi.fn());
+vi.mock('@modelcontextprotocol/ext-apps', () => ({ App: class { connect = async () => {}; callServerTool = callTool; } }));
+
+test('app mode polls editor_sync, sends queued messages once, skips the lock, and resyncs on a gap', async () => {
+  vi.stubGlobal('ahpixeleditorApp', true);
+  const snap = (v: number) => ({ type: 'snapshot', state: stateOf(v, new History(createSprite(8, 8))) });
+  callTool.mockRejectedValueOnce(new Error('host busy')).mockResolvedValue({ structuredContent: { msgs: [snap(5)] } });
+  const store = new Store();
+  store.connect();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store.error()).toBe('host busy');
+  await vi.advanceTimersByTimeAsync(300); // a failed first poll still asks for a snapshot next time
+  expect(callTool).toHaveBeenLastCalledWith({ name: 'editor_sync', arguments: { since: -1, msgs: [] } });
+  expect(store.connected()).toBe(true);
+  expect(store.sprite).not.toBeNull();
+  store.send({ type: 'lock' });
+  store.send({ type: 'undo' });
+  store.send({ type: 'unlock' });
+  callTool.mockResolvedValue({ structuredContent: { msgs: [{ type: 'tx.applied', version: 9, tx: rect(1, 3) }] } }); // gap: 5 -> 9
+  await vi.advanceTimersByTimeAsync(300);
+  expect(callTool).toHaveBeenLastCalledWith({ name: 'editor_sync', arguments: { since: 5, msgs: [{ type: 'undo' }] } });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(callTool).toHaveBeenLastCalledWith({ name: 'editor_sync', arguments: { since: -1, msgs: [] } });
+});
