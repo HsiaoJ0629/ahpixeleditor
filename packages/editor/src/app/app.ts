@@ -18,7 +18,7 @@ export class App {
   ];
   readonly tool = signal<Tool>('pencil');
   readonly colorIndex = signal(1);
-  readonly layerSel = signal('L1');
+  readonly layerSel = signal(''); // '' = top layer until the user picks one
   readonly frameSel = signal(0);
   readonly preview = signal<PixelPoint[]>([]);
 

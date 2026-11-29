@@ -242,17 +242,17 @@ inspect a sprite with no editor open.
 ---
 
 ## Phase 4 — Wire up and test end to end
-- [ ] Add the server to the Claude Code MCP config (and Claude Desktop if used)
-- [ ] Document setup in `README.md`: install, build, add to MCP config, open `http://localhost:7777`
-- [ ] Run the test prompt:
+- [x] Add the server to the Claude Code MCP config (and Claude Desktop if used)
+- [x] Document setup in `README.md`: install, build, add to MCP config, open `http://localhost:7777`
+- [x] Run the test prompt:
   > Create a 32×32 sprite with a 16-colour palette and draw a slime on its own layer.
   > Check render_preview and fix mistakes.
-- [ ] Check: AI strokes play live in the editor
-- [ ] Check: each AI tool call undoes as one step
-- [ ] Check: editing a palette slot recolours the slime
-- [ ] Check: hiding the slime layer hides it
-- [ ] Check: user edits while Claude is working do not corrupt the sprite (lock works)
-- [ ] Write down problems found; fix or move them to Later
+- [x] Check: AI strokes play live in the editor
+- [x] Check: each AI tool call undoes as one step
+- [x] Check: editing a palette slot recolours the slime
+- [x] Check: hiding the slime layer hides it
+- [x] Check: user edits while Claude is working do not corrupt the sprite (lock works)
+- [x] Write down problems found; fix or move them to Later
 
 **Done when:** M4 reached.
 
@@ -293,6 +293,13 @@ inspect a sprite with no editor open.
 - Selections
 - MCP App version that renders the editor inside Claude
 - Save / load the document (today it lives only in server memory)
+- Import image → pixel art (planned for after the `v0.1.0` release, i.e. after Phase 5): turn an image or photo into a sprite
+  - Entry points: an "Import image" button in the editor and an `import_image` MCP tool; both go through the server as one transaction (one undo step)
+  - Size: 16×16, 32×32, 64×64 or custom; fit (letterbox with transparent edges) or crop to fill
+  - Palette styles: black & white (2 colours, optional dithering); classic brown / sepia (4–8 warm shades); 4-shade green handheld look; 15-bit handheld look (snap channels to 5 bits, then best 16 or 256 colours); auto (the image's own best 16 colours via k-means)
+  - Options: dithering on/off; near-white background → transparent
+  - Notes: photos need dithering or extra contrast to read at 32×32. Decoding JPG on the server needs a permissive dependency (e.g. jpeg-js), or decode in the browser and send pixels. Preset names stay descriptive, never console trademarks (no "GBA" / "Game Boy"), since the repo is public
+  - Prior art: a throwaway prototype (not in the repo) of grid detection + k-means quantisation recreated an 88×123 ninja sprite through `draw_pixel_map` in a manual test
 
 ---
 
