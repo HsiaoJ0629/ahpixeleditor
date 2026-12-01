@@ -1,0 +1,239 @@
+
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createSprite, deserializeSprite, serializeSprite } from '@ahpixeleditor/core';
+import { describe, expect, test } from 'vitest';
+import { builtinKeywordsDir, KeywordLibrary, matchLinks, normalizeKeyword } from './keywords.js';
+
+const tmp = () => mkdtemp(join(tmpdir(), 'ahpe-kw-'));
+const lib = async () => { const dir = await tmp(); return { dir, kw: new KeywordLibrary(dir) }; };
+const file = (links: unknown[], version = 1) => JSON.stringify({ format: 'ahpixeleditor-keywords', version, links });
+
+describe('normalizeKeyword and matchLinks', () => {
+  const links = ['bali outfit (traditional)', 'bali outfit (resort)', 'hair'].map((keyword) => ({ keyword, description: 'x' }));
+  const find = (q?: string) => matchLinks(links, q).map((l) => l.keyword);
+
+  test('normalizeKeyword trims, collapses whitespace, lower-cases', () => {
+    expect(normalizeKeyword('  Bali   OUTFIT \t(Resort) ')).toBe('bali outfit (resort)');
+  });
+
+  test('matches', () => {
+    expect(find('bali')).toEqual(['bali outfit (resort)', 'bali outfit (traditional)']);
+    expect(find('girl in a Bali outfit')).toEqual(['bali outfit (resort)', 'bali outfit (traditional)']);
+    expect(find('resort')).toEqual(['bali outfit (resort)']);
+    expect(find('castle')).toEqual([]);
+    expect(find(undefined)).toEqual(['bali outfit (resort)', 'bali outfit (traditional)', 'hair']);
+    expect(find('  ')).toEqual(find(undefined));
+  });
+
+  test('plurals match singulars both ways', () => {
+    const more = ['3 head chibi (a)', 'summer dress', 'sunglasses', 'boxes'].map((keyword) => ({ keyword, description: 'x' }));
+    const f = (q: string) => matchLinks(more, q).map((l) => l.keyword);
+    expect(f('3 heads tall chibi')).toEqual(['3 head chibi (a)']);
+    expect(f('two summer dresses')).toEqual(['summer dress']);
+    expect(f('round sunglass')).toEqual(['sunglasses']);
+    expect(f('box')).toEqual(['boxes']);
+    expect(f('dress')).toEqual(['summer dress']);
+  });
+});
+
+describe('KeywordLibrary storage', () => {
+  test('a missing folder is an empty library and nothing is created', async () => {
+    const dir = join(await tmp(), 'nope');
+    const kw = new KeywordLibrary(dir);
+    expect(await kw.list()).toMatchObject({ links: [], more: 0 });
+    expect(await kw.unlink('x')).toEqual({ removed: false, builtin: false });
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  test('a corrupt file is moved aside, the library starts empty, the next link writes a valid file', async () => {
+    const { dir, kw } = await lib();
+    await writeFile(join(dir, 'keywords.json'), '{ not json');
+    const r = await kw.list();
+    expect(r.links).toEqual([]);
+    expect(r.note).toMatch(/keywords\.corrupt-/);
+    const moved = (await readdir(dir)).filter((f) => /^keywords\.corrupt-\d+\.json$/.test(f));
+    expect(moved).toHaveLength(1);
+    expect(await readFile(join(dir, moved[0]), 'utf8')).toBe('{ not json');
+    await kw.link('hair', 'short');
+    expect(JSON.parse(await readFile(join(dir, 'keywords.json'), 'utf8'))).toMatchObject({ format: 'ahpixeleditor-keywords', version: 1, links: [{ keyword: 'hair' }] });
+  });
+
+  test('a newer version is refused and left alone', async () => {
+    const { dir, kw } = await lib();
+    const text = file([{ keyword: 'a', description: 'b' }], 2);
+    await writeFile(join(dir, 'keywords.json'), text);
+    await expect(kw.list()).rejects.toThrow(/newer/);
+    await expect(kw.link('hair', 'short')).rejects.toThrow(/newer/);
+    await expect(kw.unlink('a')).rejects.toThrow(/newer/);
+    expect(await readFile(join(dir, 'keywords.json'), 'utf8')).toBe(text);
+    expect(await readdir(dir)).toEqual(['keywords.json']);
+  });
+
+  test('an image entry that escapes images/ makes the file invalid', async () => {
+    const { dir, kw } = await lib();
+    const outside = join(dir, 'x.png');
+    await writeFile(outside, 'keep');
+    await writeFile(join(dir, 'keywords.json'), file([{ keyword: 'a', description: 'b', image: '../x.png' }]));
+    const r = await kw.list();
+    expect(r.links).toEqual([]);
+    expect(r.note).toBeDefined();
+    expect(await kw.unlink('a')).toEqual({ removed: false, builtin: false });
+    expect(await readFile(outside, 'utf8')).toBe('keep');
+  });
+
+  test('parallel links all persist and no .tmp file is left', async () => {
+    const { dir, kw } = await lib();
+    await Promise.all(['a', 'b', 'c', 'd'].map((k) => kw.link(k, `desc ${k}`)));
+    expect((await kw.list()).links.map((l) => l.keyword)).toEqual(['a', 'b', 'c', 'd']);
+    expect((await readdir(dir)).sort()).toEqual(['keywords.json']);
+  });
+
+  test('a failed call does not block the queue', async () => {
+    const { kw } = await lib();
+    await expect(kw.link('', 'x')).rejects.toThrow();
+    await expect(kw.link('ok', 'x')).resolves.toMatchObject({ created: true });
+  });
+});
+
+describe('sprites and the built-in library', () => {
+  const spriteFile = async (dir: string, name = 's.json') => { const p = join(dir, name); await writeFile(p, serializeSprite(createSprite(4, 4))); return p; };
+  const stored = (dir: string, sub: string) => readdirSync(join(dir, sub));
+
+  test('a sprite is validated, copied unchanged under a generated name, kept on update, replaced and removed', async () => {
+    const { dir, kw } = await lib();
+    const src = await spriteFile(dir);
+    const r = await kw.link('slime', 'green blob', undefined, src);
+    expect(r.spritePath).toMatch(/sprites[\\/][0-9a-f-]{36}\.json$/);
+    expect(await readFile(r.spritePath!, 'utf8')).toBe(await readFile(src, 'utf8'));
+    expect((await kw.link('slime', 'green blob 2')).spritePath).toBe(r.spritePath); // kept
+    const second = await kw.link('slime', 'x', undefined, await spriteFile(dir, 't.json'));
+    expect(second.spritePath).not.toBe(r.spritePath);
+    expect(existsSync(r.spritePath!)).toBe(false);
+    expect((await kw.list('slime')).links[0].spritePath).toBe(second.spritePath);
+    expect(await kw.unlink('slime')).toEqual({ removed: true, builtin: false });
+    expect(stored(dir, 'sprites')).toEqual([]);
+  });
+
+  test('bad sprites are refused and nothing is written', async () => {
+    const { dir, kw } = await lib();
+    const txt = join(dir, 'a.txt'), bad = join(dir, 'bad.json'), big = join(dir, 'big.json');
+    await writeFile(txt, 'x');
+    await writeFile(bad, '{ nope');
+    await writeFile(big, Buffer.alloc(10 * 1024 * 1024 + 1));
+    const cases: [string, RegExp][] = [
+      ['s.json', /sprite path must be absolute/], [txt, /sprite must be a \.json file written by save/],
+      [join(dir, 'gone.json'), /is not a file/], [big, /sprite is larger than 10 MB/], [bad, /bad\.json: not a save file/],
+    ];
+    for (const [p, re] of cases) await expect(kw.link('a', 'd', undefined, p)).rejects.toThrow(re);
+    expect(existsSync(join(dir, 'keywords.json'))).toBe(false);
+    expect(existsSync(join(dir, 'sprites'))).toBe(false);
+  });
+
+  test('image and sprite together; a failed write removes both new copies', async () => {
+    const { dir, kw } = await lib();
+    const png = join(dir, 'p.png');
+    await writeFile(png, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]));
+    const r = await kw.link('both', 'd', png, await spriteFile(dir));
+    expect(r.imagePath && r.spritePath).toBeTruthy();
+    // a directory where keywords.json should be makes the write fail after the copies were made
+    await rm(join(dir, 'keywords.json'));
+    await mkdir(join(dir, 'keywords.json'));
+    await expect(kw.link('c', 'd', png, await spriteFile(dir, 'u.json'))).rejects.toThrow();
+    expect(stored(dir, 'images')).toHaveLength(1);
+    expect(stored(dir, 'sprites')).toHaveLength(1);
+  });
+
+  test('a stored sprite name that escapes sprites/ makes the file invalid', async () => {
+    const { dir, kw } = await lib();
+    await writeFile(join(dir, 'keywords.json'), file([{ keyword: 'a', description: 'b', sprite: '../x.json' }]));
+    expect((await kw.list()).note).toBeDefined();
+  });
+
+  const withSprite = async (b: string, keyword: string) => {
+    const name = `00000000-0000-0000-0000-00000000000${keyword.length}.json`;
+    await mkdir(join(b, 'sprites'), { recursive: true });
+    await writeFile(join(b, 'sprites', name), serializeSprite(createSprite(2, 2)));
+    return { keyword, description: `built-in ${keyword}`, sprite: name };
+  };
+
+  test('built-in links are listed with their own paths and marked; the user wins on the same keyword', async () => {
+    const b = await tmp();
+    const slime = await withSprite(b, 'slime'), hair = await withSprite(b, 'hair');
+    await writeFile(join(b, 'keywords.json'), file([slime, hair]));
+    const kw = new KeywordLibrary(await tmp(), b);
+    let r = await kw.list();
+    expect(r.total).toBe(2);
+    expect(r.links[1]).toMatchObject({ keyword: 'slime', builtin: true, spritePath: join(b, 'sprites', slime.sprite) });
+    await kw.link('hair', 'mine');
+    r = await kw.list();
+    expect(r.total).toBe(2);
+    expect(r.links[0]).toEqual({ keyword: 'hair', description: 'mine' });
+    expect(await kw.unlink('hair')).toEqual({ removed: true, builtin: true });
+    expect((await kw.list('hair')).links[0].builtin).toBe(true);
+    expect(await kw.unlink('slime')).toEqual({ removed: false, builtin: true });
+    expect(readdirSync(b).sort()).toEqual(['keywords.json', 'sprites']); // never written to
+  });
+
+  test('built-in links do not count toward the 500 limit; a missing built-in folder is empty', async () => {
+    const b = await tmp();
+    await writeFile(join(b, 'keywords.json'), file(Array.from({ length: 500 }, (_, i) => ({ keyword: `b${i}`, description: 'd' }))));
+    const dir = await tmp();
+    await expect(new KeywordLibrary(dir, b).link('mine', 'd')).resolves.toMatchObject({ created: true });
+    expect((await new KeywordLibrary(dir, join(dir, 'nope')).list()).total).toBe(1);
+  });
+
+  test('a corrupt built-in file is an error and is never renamed', async () => {
+    const b = await tmp();
+    await writeFile(join(b, 'keywords.json'), '{ not json');
+    const kw = new KeywordLibrary(await tmp(), b);
+    await expect(kw.list()).rejects.toThrow('built-in keyword library is invalid');
+    await expect(kw.unlink('a')).rejects.toThrow('built-in keyword library is invalid');
+    expect(readdirSync(b)).toEqual(['keywords.json']);
+  });
+
+  test('the shipped library is valid: sprites only, every sprite loads, none unreferenced', async () => {
+    const { links } = await new KeywordLibrary(await tmp(), builtinKeywordsDir).list();
+    for (const l of links) {
+      expect(l.imagePath, l.keyword).toBeUndefined();
+      expect(l.spritePath, l.keyword).toBeDefined();
+      const s = deserializeSprite(await readFile(l.spritePath!, 'utf8'));
+      // usable as a base: fits the editor, one layer and frame, a transparent background
+      expect(Math.max(s.width, s.height), l.keyword).toBeLessThanOrEqual(256);
+      expect([s.layers.length, s.frames.length], l.keyword).toEqual([1, 1]);
+      expect(s.cels[0].image.pixels.includes(0), l.keyword).toBe(true);
+      // the size the description promises is the real one
+      expect(l.description.match(/(\d+)x(\d+) px/)?.slice(1).map(Number), l.keyword).toEqual([s.width, s.height]);
+      // a single-figure base body has a solid torso: background removal once took a white tank top with it
+      if (l.keyword.includes('(base)') && !/back view/.test(l.description)) {
+        const cx = Math.floor(s.width / 2), px = s.cels[0].image.pixels;
+        for (let y = Math.round(s.height * 0.45); y <= Math.round(s.height * 0.58); y++) expect(px[y * s.width + cx], `${l.keyword} torso at y ${y}`).not.toBe(0);
+      }
+    }
+    const dir = join(builtinKeywordsDir, 'sprites');
+    const used = new Set(links.map((l) => l.spritePath));
+    for (const f of existsSync(dir) ? readdirSync(dir) : []) expect(used.has(join(dir, f)), f).toBe(true);
+  });
+
+  test('typical requests find the right shipped sprite', async () => {
+    const find = async (q: string) => (await new KeywordLibrary(await tmp(), builtinKeywordsDir).list(q)).links.map((l) => l.keyword);
+    const girl = await find('chibi girl');
+    expect(girl).toEqual(expect.arrayContaining(['chibi (turnaround)', 'chibi girl (base)']));
+    expect(girl.filter((k) => k.endsWith('(chibi girl hairstyle)')).length).toBeGreaterThanOrEqual(10);
+    expect(girl.some((k) => k.includes('boy'))).toBe(false);
+    expect((await find('chibi boy hairstyle')).length).toBeGreaterThanOrEqual(10);
+    expect(await find('a chibi nurse girl')).toEqual(['chibi (turnaround)', 'chibi girl (base)']);
+    expect(await find('chibi girl with twin tails and a red dress')).toEqual(['chibi (turnaround)', 'chibi girl (base)', 'twin tails (chibi girl hairstyle)']);
+    expect(await find('chibi boy with an afro')).toEqual(['afro (chibi boy hairstyle)', 'chibi (turnaround)', 'chibi boy (base)']);
+    expect(await find('chibi knight boy')).toContain('chibi boy (base)');
+    expect(await find('chibi')).toEqual(expect.arrayContaining(['chibi (turnaround)', 'chibi boy (base)', 'chibi girl (base)']));
+    expect(await find('humanoid turnaround')).toEqual(['humanoid (base)', 'humanoid (turnaround)']);
+    expect(await find('skeleton enemy')).toContain('skeleton');
+    expect(await find('a goblin archer')).toContain('goblin');
+    expect(await find('green slime')).toContain('slime');
+    expect(await find('bat')).toEqual(['bat']);
+    expect(await find('human')).toEqual([]); // whole words only
+  });
+});

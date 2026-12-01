@@ -153,6 +153,37 @@ the image path and, optionally, a style such as "16-bit RPG sprite, 32x32, 16 co
 no dithering". Claude tries the import first, and otherwise designs the sprite itself and draws it with
 the tools, then checks it with `render_preview`.
 
+### Draw from a short idea
+
+The `pixel_art_from_idea` prompt turns a few words into a finished piece. Type
+`/mcp__ahpixeleditor__pixel_art_from_idea` and give it an idea such as "farm with tiny house", plus
+optional wishes ("night", "32x32 icon", "16 colours") and an optional `reference`: an image whose style to match, or keywords linked to images
+(`bali outfit: C:/ref/bali.png; hair: C:/ref/hair.png`). When a word in the idea could mean more than one
+thing, Claude asks you which, or for a reference, before drawing. Claude first expands the idea into a brief using
+what is popular in pixel art for that subject (view, size, palette ramps, mood, the small details that
+make it read), shows you the brief, then draws it layer by layer and cleans it up with `render_preview`.
+
+### Keyword library
+
+Claude can remember what your words mean. When you answer a question ("Bali outfit: resort wear") or
+give a reference image, it offers to save the pair with `link_keyword`; next time it looks the word up
+with `list_keywords` and does not ask again. A phrase in your request still wins ("bali outfit,
+traditional this time"), and "forget bali outfit" removes it (`unlink_keyword`).
+
+The library is `~/.ahpixeleditor/keywords/`: a `keywords.json` file plus copies of your reference
+images. It stays on your computer and is never uploaded. The images may be copyrighted, so do not share
+or publish that folder.
+
+A link can also hold a sprite: a `.json` file written by `save`. It is exact pixel data, so Claude can
+`load` it, read it with `get_pixels` and copy, measure or recolour it, which works far better than
+looking at a picture. Pass its absolute path as `sprite` to `link_keyword`; a link may have an image, a
+sprite, both or neither. `load` replaces the open sprite, so Claude saves your work first.
+
+The package also ships a built-in, read-only library of sprite references (`packages/server/library/`):
+chibi and humanoid base bodies and turnarounds, a few monsters, and 22 chibi hairstyles
+(`list_keywords("hairstyle")` lists them).
+`list_keywords` searches it together with yours; if you link the same keyword yourself, your link wins,
+and unlinking yours brings the built-in one back. Built-in links cannot be removed.
 
 ## MCP tools
 
@@ -173,8 +204,9 @@ the tools, then checks it with `render_preview`.
 | `resize_canvas(width, height, anchor?)` | Crop or extend the canvas; the art stays at the anchor (default `center`) |
 | `export_aseprite(path)` | Save layers, frames and palette as an `.aseprite` file (uncompressed; no tags or slices) |
 | `open_editor()` | Show the editor inside the conversation (Claude Desktop and other MCP Apps clients only) |
-| `import_pixel_art(path, maxColors?, removeBackground?, pixelSize?, name?)` | Recreate a pixel-art PNG or JPEG as a new sprite (replaces the sprite, clears history); approximate when no grid is found |
+| `import_pixel_art(path, maxColors?, removeBackground?, pixelSize?, cleanup?, name?)` | Recreate a pixel-art PNG or JPEG as a new sprite (replaces the sprite, clears history); approximate when no grid is found |
 | `save(path)` / `load(path)` | Save the document to a `.json` file / open one (load replaces the sprite and clears history) |
+| `link_keyword(keyword, description, image?, sprite?)` / `unlink_keyword(keyword)` / `list_keywords(query?)` | Your local keyword library (not the sprite; no undo step) |
 
 The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the
 current layer and frame. Palette index 0 is always transparent. Coordinates, frames and indices
@@ -193,6 +225,7 @@ npm run build   # core, server, editor
 
 Design notes: [docs/design.md](https://github.com/HsiaoJ0629/ahpixeleditor/blob/main/docs/design.md).
 Set `AHPIXELEDITOR_PORT` to run the server on another port.
+Set `AHPIXELEDITOR_KEYWORDS_DIR` to keep the keyword library somewhere else.
 
 ## Licence
 

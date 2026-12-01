@@ -1,0 +1,161 @@
+{
+  "format": "ahpixeleditor-keywords",
+  "version": 1,
+  "links": [
+    {
+      "keyword": "afro (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: big round afro, dark skin. 51x113 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "977aa282-a2ad-4984-8b51-c89df5ac9a46.json"
+    },
+    {
+      "keyword": "bat",
+      "description": "Bat enemy, 94x45 px, front view with wings spread wide, purple body and wings, red eyes, small fangs.",
+      "sprite": "d194387c-a583-4eb8-8071-6d40568edc28.json"
+    },
+    {
+      "keyword": "bob (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: chin-length bob cut with bangs, sage green top. 42x110 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "c853cbf1-6122-42e7-ba7f-236542e16a28.json"
+    },
+    {
+      "keyword": "bowl cut (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: bowl cut (mushroom haircut) with straight bangs. 41x110 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "777b8acb-3ef6-4224-b366-f8661d65383e.json"
+    },
+    {
+      "keyword": "buzz cut (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: very short buzz cut. 44x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "c2b0a2a1-43e8-4ccb-98bb-dc89b046c8ef.json"
+    },
+    {
+      "keyword": "chibi (turnaround)",
+      "description": "Turnaround sheet of one chibi girl, 111x118 px, about 3 heads tall, six figures in two rows. Top row: two front views and one back view turned to the side. Bottom row (smaller): one front view and two back views. Long grey hair (recolour its palette entries for any hair colour), white tank top and shorts, grey socks. Use for 4-direction (top-down) characters.",
+      "sprite": "1266bd7e-8a1e-4de0-a109-2b6541db5285.json"
+    },
+    {
+      "keyword": "chibi boy (base)",
+      "description": "Base body for chibi boys, 88x110 px, about 3 heads tall: front view on the left, back view on the right. Short dark brown hair, plain white tank top, grey shorts and white sneakers, so an outfit can be drawn on a layer above. Grey ground shadow under the feet.",
+      "sprite": "9cf17d58-9046-4232-a95a-976a3ea88233.json"
+    },
+    {
+      "keyword": "chibi girl (base)",
+      "description": "Base body for chibi girls, 72x112 px, about 3 heads tall, front view, standing, arms down. Neutral grey wavy hair (recolour its palette entries for any hair colour), green eyes, plain white tank top, grey shorts and white sneakers, so an outfit can be drawn on a layer above. Small grey ground shadow under the feet.",
+      "sprite": "c7955cf4-caa7-41f0-8d78-f4935534a67f.json"
+    },
+    {
+      "keyword": "curtain bangs (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: curtain bangs with a middle part. 44x110 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "37195a3e-0b19-4388-b7fa-36b30b2bb35b.json"
+    },
+    {
+      "keyword": "double buns (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: two space buns on top of the head with green hair ties and short loose locks, sage green top. 62x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "7ea6db3a-c5bc-430f-9a5c-bc594b8ad7d2.json"
+    },
+    {
+      "keyword": "goblin",
+      "description": "Goblin enemy, 55x82 px, front view, green muscular body, big pointy ears, red mohawk, yellow eyes, holding a long wooden club upright, ragged green clothes and purple boots. Small grey ground shadow.",
+      "sprite": "f49bbb07-71c4-411d-af00-0827125759f7.json"
+    },
+    {
+      "keyword": "hime cut (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: hime cut, long straight hair with blunt bangs and cheek-length side locks, white top. 39x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "51d2c896-58ec-49a3-9914-9041c2dbe49d.json"
+    },
+    {
+      "keyword": "humanoid (base)",
+      "description": "Base body with normal adult proportions (about 7 heads tall), 29x113 px, front view slightly turned, standing, arms down. Short brown hair, plain white tank top, grey shorts, white socks and sneakers, so an outfit can be drawn on a layer above.",
+      "sprite": "71d3766c-c2e2-47af-be27-8c3000e9a182.json"
+    },
+    {
+      "keyword": "humanoid (turnaround)",
+      "description": "Turnaround sheet of one character with normal proportions, 95x115 px: two rows of front, side and back views. Short brown hair, white tank top, grey shorts, white sneakers. Use for 4-direction (top-down or side) characters.",
+      "sprite": "2458edf0-d201-461f-af81-6400d02f4fb0.json"
+    },
+    {
+      "keyword": "long curly (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: long curly voluminous hair past the shoulders, white top. 48x110 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "8931f611-cb00-44d4-9156-a459e88c4c0d.json"
+    },
+    {
+      "keyword": "long straight (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: very long straight hair down to the waist with straight bangs, white top. 39x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "bf1675d7-fb92-475e-94a8-c34569da103e.json"
+    },
+    {
+      "keyword": "low ponytail (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: long hair tied back in a low ponytail. 39x113 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "d6a83e05-2b5f-4e06-9004-60414d29cb27.json"
+    },
+    {
+      "keyword": "medium straight (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: straight shoulder-length hair with side-swept bangs, white top. 40x95 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "c89cad19-7cb0-41a8-969b-f6d3f7786f57.json"
+    },
+    {
+      "keyword": "mohawk (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: spiky mohawk, white top, hands on hips. 56x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "f7086bc8-47ee-4ad5-8414-9cc296602f63.json"
+    },
+    {
+      "keyword": "pixie cut (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: very short pixie cut with side-swept bangs, grey top. 47x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "44d35233-0205-426b-8913-638c2185e399.json"
+    },
+    {
+      "keyword": "short curly hair (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: short curly hair. 56x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "681f6e28-a53f-4145-becc-85ae186b4528.json"
+    },
+    {
+      "keyword": "short messy hair (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: short messy anime hair. 46x113 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "6b7e318d-5a5b-418d-b154-4e26d9dfdfc6.json"
+    },
+    {
+      "keyword": "shoulder wavy (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: wavy shoulder-length hair worn loose, grey top. 49x110 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "2718a4fb-0db5-47c1-b624-be1fd6efdcb5.json"
+    },
+    {
+      "keyword": "skeleton",
+      "description": "Skeleton enemy, 60x96 px, front view, standing, one sword held up in its right hand (viewer's left), brown fur shoulder pads, teal loincloth, bone colours from dark brown to pale yellow.",
+      "sprite": "985c0e11-3190-4865-b1ef-8b51b658ee83.json"
+    },
+    {
+      "keyword": "slicked back hair (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: slicked back hair. 47x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "273b879c-4821-4a98-8716-479c0895cbd7.json"
+    },
+    {
+      "keyword": "slime",
+      "description": "Slime enemy, 28x23 px, green dome with a small drip tip on top leaning right, light from the top left, glossy highlight, dark self-coloured outline, two black eyes and pink blush.",
+      "sprite": "1ab3fd66-4382-48f6-baee-3ad21ec875dc.json"
+    },
+    {
+      "keyword": "spiky hair (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: spiky hair sticking up in all directions, white top, hands on hips. 57x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "f2568c9b-9718-4fe4-8b69-ea1f5f89f00b.json"
+    },
+    {
+      "keyword": "topknot (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: hair tied up in a topknot bun. 39x114 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "3624686b-cf91-4118-833b-cc149e7914db.json"
+    },
+    {
+      "keyword": "twin braids (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: two long braids hanging down at the sides of the head, sage green top. 64x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "4bd05108-5231-4162-b301-33be2d007c5a.json"
+    },
+    {
+      "keyword": "twin tails (chibi girl hairstyle)",
+      "description": "Hairstyle reference for chibi girls: twin tails, two curly pigtails tied high on both sides with green hair ties, white top. 64x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "81339b74-ef9c-4f68-a43d-8d45343676c0.json"
+    },
+    {
+      "keyword": "undercut (chibi boy hairstyle)",
+      "description": "Hairstyle reference for chibi boys: undercut: shaved sides with longer messy hair on top. 49x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
+      "sprite": "16ba54e2-4bc1-4619-a9c4-94dc2803a13b.json"
+    }
+  ]
+}

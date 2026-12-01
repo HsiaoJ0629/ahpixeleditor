@@ -104,6 +104,41 @@ describe('import pixel art: backgrounds and big art', () => {
   });
 });
 
+test('cleanup clears a grey halo and lone pixels, recolours an odd pixel, and crops to what is left', () => {
+  // 10x10 at 1:1 on grey: a 5x5 dark block with a red pixel inside, a 2-pixel light grey halo on its
+  // right edge, and one lone dark pixel in a corner
+  const W = 10, data = new Uint8Array(W * W * 4), dark = [40, 34, 56];
+  const at = (x: number, y: number): number[] => {
+    if (x === 4 && y === 4) return [224, 48, 58];
+    if (x >= 2 && x <= 6 && y >= 2 && y <= 6) return dark;
+    if (x === 7 && (y === 3 || y === 4)) return [170, 172, 176];
+    if (x === 0 && y === 9) return dark;
+    return [200, 203, 207];
+  };
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) data.set([...at(x, y), 255], (y * W + x) * 4);
+  const img = { width: W, height: W, data };
+  const raw = pixelArtFromImage(img, { pixelSize: 1 });
+  expect([raw.width, raw.height, raw.cleaned]).toEqual([8, 8, undefined]);
+  const art = pixelArtFromImage(img, { pixelSize: 1, cleanup: true });
+  expect([art.width, art.height, art.colors.length]).toEqual([5, 5, 1]);
+  expect(art.cleaned).toEqual({ halo: 2, lone: 1, stray: 1 });
+});
+
+test('cleanup keeps light art with no outline nearby and a one-pixel catchlight', () => {
+  // 12x12 at 1:1, transparent around: a 4x6 white block (no outline) at the left, and 4 cells away at the
+  // right a 4x5 dark block with one near-white pixel inside (an eye catchlight)
+  const W = 12, data = new Uint8Array(W * W * 4);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    let c: number[] | null = null;
+    if (x <= 3 && y >= 3 && y <= 8) c = [236, 236, 238];
+    if (x >= 8 && y >= 3 && y <= 7) c = x === 9 && y === 5 ? [250, 250, 250] : [30, 28, 40];
+    if (c) data.set([...c, 255], (y * W + x) * 4);
+  }
+  const art = pixelArtFromImage({ width: W, height: W, data }, { pixelSize: 1, removeBackground: false, cleanup: true });
+  expect(art.cleaned).toEqual({ halo: 0, lone: 0, stray: 0 });
+  expect([art.width, art.height]).toEqual([12, 6]);
+});
+
 test('an outline colour on an already transparent border is not taken for the background', () => {
   // 6x6 art at 10x on a transparent background: an orange ring around a yellow square
   const s = 10, W = 60, data = new Uint8Array(W * W * 4);

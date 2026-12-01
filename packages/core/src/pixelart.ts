@@ -6,8 +6,10 @@ import { checkInt, createImage, type Hex, type Sprite } from './model.js';
 export interface Rgba { width: number; height: number; data: Uint8Array } // 4 bytes per pixel, row-major
 export interface PixelArtOptions {
   maxColors?: number; // median-cut colours before the accent pass, 2..247; default 40
-  removeBackground?: boolean; // clear a plain light background reached from the edges; default true
+  removeBackground?: boolean; // clear a plain background reached from the edges (light, or one colour along most of the edge); default true
   pixelSize?: number; // force the grid size (image pixels per art pixel) instead of detecting it
+  /** clear a light grey halo on the outer edge, lone pixels, and odd single pixels inside flat areas; default false */
+  cleanup?: boolean;
   /** detectGrid's result for this image, if the caller already has it (detection is the slow step). */
   detected?: { size: number; x: number; y: number } | null;
 }
@@ -21,6 +23,62 @@ export interface PixelArt {
    *  smoothly, or is not pixel art) or the art at its own grid is bigger than 256 px. */
   how: 'detected' | 'set' | 'fitted';
   fittedBecause?: 'no grid' | 'too big';
+  /** with cleanup: art pixels cleared as halo or lone, and odd pixels recoloured to their surroundings */
+  cleaned?: { halo: number; lone: number; stray: number };
+}
+
+/**
+ * Cleanup of an import (mostly approximate ones): background-coloured halo cells on the outer edge go
+ * (light and grey, within 3 cells of a dark outline; thin saturated details such as a straw stay), then
+ * lone cells, then a cell whose colour none of its 8 neighbours shares takes the colour at least 5 of
+ * them share, unless it is much lighter than all of them (a highlight).
+ */
+function cleanCells(cell: (Rgb | null)[], cols: number, rows: number): { halo: number; lone: number; stray: number } {
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < cols && y < rows ? cell[y * cols + x] : null);
+  const greyish = ([r, g, b]: Rgb) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 510;
+    return l > 0.6 && (mx === mn ? 0 : (mx - mn) / (255 - Math.abs(mx + mn - 255))) < 0.25;
+  };
+  const same = (a: Rgb, b: Rgb) => d2(a, b) < 24 ** 2;
+  const lum = ([r, g, b]: Rgb) => 0.299 * r + 0.587 * g + 0.114 * b;
+  // A halo hugs a dark outline; light art with no outline nearby (a white shirt's edge) is not a halo.
+  const orig = cell.slice();
+  const nearDark = (x: number, y: number) => {
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const o = x + dx >= 0 && y + dy >= 0 && x + dx < cols && y + dy < rows ? orig[(y + dy) * cols + x + dx] : null;
+      if (o && lum(o) < 90) return true;
+    }
+    return false;
+  };
+  const out = { halo: 0, lone: 0, stray: 0 };
+  for (let pass = 0; pass < 3; pass++) { // a halo is up to 3 cells deep
+    const kill: number[] = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const c = at(x, y);
+      if (c && greyish(c) && (!at(x - 1, y) || !at(x + 1, y) || !at(x, y - 1) || !at(x, y + 1)) && nearDark(x, y)) kill.push(y * cols + x);
+    }
+    for (const i of kill) cell[i] = null;
+    out.halo += kill.length;
+  }
+  const snap = cell.slice(), near = (x: number, y: number) => {
+    const n: Rgb[] = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const c = (dx || dy) && x + dx >= 0 && y + dy >= 0 && x + dx < cols && y + dy < rows ? snap[(y + dy) * cols + x + dx] : null;
+      if (c) n.push(c);
+    }
+    return n;
+  };
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const c = snap[y * cols + x];
+    if (!c) continue;
+    const n = near(x, y);
+    if (n.length <= 1) { cell[y * cols + x] = null; out.lone++; continue; }
+    if (n.some((o) => same(o, c))) continue;
+    if (lum(c) > 180 && n.every((o) => lum(c) - lum(o) > 60)) continue; // a highlight such as an eye catchlight, not noise
+    const best = n.map((o) => ({ o, k: n.filter((p) => same(p, o)).length })).reduce((a, b) => (b.k > a.k ? b : a));
+    if (best.k >= 5) { cell[y * cols + x] = best.o; out.stray++; }
+  }
+  return out;
 }
 
 type Rgb = [number, number, number];
@@ -299,6 +357,8 @@ export function pixelArtFromImage(img: Rgba, opts: PixelArtOptions = {}): PixelA
     }
   }
 
+  const cleaned = opts.cleanup ? cleanCells(cell, cols, rows) : undefined;
+
   // crop to the art
   let x0 = cols, x1 = -1, y0 = rows, y1 = -1;
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (cell[y * cols + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -346,6 +406,7 @@ export function pixelArtFromImage(img: Rgba, opts: PixelArtOptions = {}): PixelA
     width: w, height: h, colors: order.map((i) => hex(palette[i])),
     pixels: Int16Array.from(idx, (i) => (i < 0 ? -1 : remap.get(i)!)), grid, how,
     ...(how === 'fitted' ? { fittedBecause: 'no grid' as const } : {}),
+    ...(cleaned ? { cleaned } : {}),
   };
 }
 

@@ -11,6 +11,7 @@ packages/*/src/**/*.d.ts
 CLAUDE.md
 ROADMAP.md
 archive/
+notes/
 draft-plan.md
 .claude/
 .angular/

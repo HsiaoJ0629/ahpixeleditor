@@ -12,8 +12,10 @@ None. No code in this repository is copied or adapted from another project, incl
 | `docs/screenshot.png` | Made for this project (screenshot of the editor) | MIT, same as the project |
 | `docs/example-ninja.png` | Left half: reference image the project author generated with Google Gemini. Right half: sprite drawn with this project from that reference | MIT, same as the project |
 | Default 16-colour palette (`packages/core/src/model.ts`) | Chosen for this project | MIT, same as the project |
+| Built-in keyword library (`packages/server/library/`): `chibi girl (base)`, `chibi boy (base)`, `chibi (turnaround)`, `humanoid (base)`, `humanoid (turnaround)`, `skeleton`, `goblin`, `bat`, and the 22 `(chibi girl hairstyle)` and `(chibi boy hairstyle)` links | Generated for this project with Stable Diffusion XL base 1.0 (CreativeML Open RAIL++-M) and the `pixel-art-xl` LoRA by nerijs (CreativeML Open RAIL-M), then converted to save files with this project's `import_pixel_art` and touched up (background and stray pixels removed). Neither licence claims rights in generated output | MIT, same as the project |
+| Built-in keyword library: `slime` | Drawn by Claude for this project in code, converted to a save file | MIT, same as the project |
 
-No third-party icons, fonts or images are bundled.
+No third-party icons, fonts or images are bundled. The built-in library holds only the sprites listed above.
 
 ## Dependencies
 

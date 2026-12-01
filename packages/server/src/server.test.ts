@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,13 +12,16 @@ import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
+import { KeywordLibrary } from './keywords.js';
 import { Session } from './session.js';
 import { createMcpServer } from './tools.js';
 import { startWeb } from './web.js';
 
-async function connect(session = new Session()) {
+async function connect(session = new Session(), keywords?: KeywordLibrary) {
+  // never the user's real ~/.ahpixeleditor library, even for tests that do not use keyword tools
+  keywords ??= new KeywordLibrary(await mkdtemp(join(tmpdir(), 'ahpe-kw-')));
   const [a, b] = InMemoryTransport.createLinkedPair();
-  await createMcpServer(session).connect(a);
+  await createMcpServer(session, undefined, keywords).connect(a);
   const client = new Client({ name: 'test', version: '0' });
   await client.connect(b);
   const call = async (name: string, args: Record<string, unknown> = {}) => {
@@ -321,6 +324,24 @@ describe('MCP tools', () => {
     expect(session.sprite.width).toBe(8); // failed imports changed nothing
   });
 
+  test('import_pixel_art with cleanup clears a grey halo and reports the counts', async () => {
+    const { session, call } = await connect();
+    const dir = await mkdtemp(join(tmpdir(), 'ahpe-pix-'));
+    // the same outlined red block on a transparent background, plus one light grey halo pixel right of the outline
+    const art = (x: number, y: number) => (x === 9 && y === 2 ? [190, 190, 194]
+      : x < 1 || y < 1 || x > 8 || y > 4 ? null : x === 1 || y === 1 || x === 8 || y === 4 ? [0, 0, 0] : [220, 30, 40]);
+    const png = new PNG({ width: 44, height: 24 });
+    for (let y = 0; y < 24; y++) for (let x = 0; x < 44; x++) {
+      const c = art(x >> 2, y >> 2);
+      png.data.set(c ? [...c, 255] : [0, 0, 0, 0], (y * 44 + x) * 4);
+    }
+    await writeFile(join(dir, 'halo.png'), PNG.sync.write(png));
+    expect((await call('import_pixel_art', { path: join(dir, 'halo.png') })).text).toMatch(/9x4 sprite/);
+    const r = await call('import_pixel_art', { path: join(dir, 'halo.png'), cleanup: true });
+    expect(r.text).toMatch(/8x4 sprite.*cleanup: 1 halo and 0 lone pixels cleared, 0 odd pixels recoloured/);
+    expect(session.sprite.width).toBe(8);
+  });
+
   test('the pixel_art_from_image prompt is listed and fills in the image and style; import errors point to it', async () => {
     const { call, client } = await connect();
     expect((await client.listPrompts()).prompts.map((p) => p.name)).toContain('pixel_art_from_image');
@@ -332,6 +353,24 @@ describe('MCP tools', () => {
     const r = await call('import_pixel_art', { path: 'C:/no/such/file.png' });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/import failed: .*pixel_art_from_image/);
+  });
+
+  test('the pixel_art_from_idea prompt fills in the idea and optional wishes', async () => {
+    const { client } = await connect();
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toContain('pixel_art_from_idea');
+    const text = async (args: Record<string, string>) =>
+      ((await client.getPrompt({ name: 'pixel_art_from_idea', arguments: args })).messages[0].content as { text: string }).text;
+    const t = await text({ idea: 'farm with tiny house', style: 'night, 64x64' });
+    expect(t).toContain('farm with tiny house');
+    expect(t).toContain('night, 64x64');
+    expect(t).toMatch(/create_sprite/);
+    expect(await text({ idea: 'castle' })).toMatch(/No other wishes/);
+    expect(await text({ idea: 'castle' })).not.toMatch(/Reference image/);
+    expect(await text({ idea: 'castle' })).toMatch(/Prompts for an image model/);
+    expect(t).toMatch(/Stable Diffusion and SDXL.*first 75/s);
+    expect(t).toMatch(/import_pixel_art \(cleanup true\)/);
+    expect(await text({ idea: 'girl in a bali outfit' })).toMatch(/link each keyword/);
+    expect(await text({ idea: 'knight', reference: 'C:/ref/chibi.png' })).toMatch(/Reference image: C:\/ref\/chibi\.png/);
   });
 
   test('drawing on a locked layer is an MCP error', async () => {
@@ -580,7 +619,7 @@ describe('MCP App', () => {
     await writeFile(join(dir, 'm.js'), 'const s = "</script>$&";');
     const session = new Session();
     const [a, b] = InMemoryTransport.createLinkedPair();
-    await createMcpServer(session, dir).connect(a);
+    await createMcpServer(session, dir, new KeywordLibrary(await mkdtemp(join(tmpdir(), 'ahpe-kw-')))).connect(a);
     const client = new Client({ name: 'test', version: '0' }, { capabilities: ui ? { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } } as never : {} });
     await client.connect(b);
     await new Promise((r) => setTimeout(r, 20)); // the server handles `initialized` after connect resolves
@@ -643,5 +682,146 @@ describe('MCP App', () => {
     expect(bad.filter((x) => x.type === 'error')).toHaveLength(3);
     expect(session.history.entries()).toHaveLength(0); // the final undo worked
     expect(bad.map((x) => x.type)).toContain('tx.undone');
+  });
+});
+
+describe('keyword library', () => {
+  const setup = async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ahpe-kw-'));
+    const c = await connect(new Session(), new KeywordLibrary(dir));
+    const png = join(dir, 'ref.png'); // a source image next to the library files
+    await writeFile(png, PNG.sync.write(new PNG({ width: 2, height: 2 })));
+    return { ...c, dir, png, store: join(dir, 'keywords.json') };
+  };
+
+  test('link, list, update, unlink; never touches the sprite or history', async () => {
+    const { session, call, store } = await setup();
+    const sprite = session.sprite;
+    expect((await call('list_keywords')).text).toBe('the keyword library is empty');
+    expect((await call('link_keyword', { keyword: '  Bali  Outfit (Resort) ', description: 'crochet top, sarong' })).text).toBe('ok: saved "bali outfit (resort)" (new)');
+    expect((await call('link_keyword', { keyword: 'bali outfit (resort)', description: 'crochet top, sarong, rattan bag' })).text).toBe('ok: saved "bali outfit (resort)" (updated)');
+    await call('link_keyword', { keyword: 'hair', description: 'short' });
+    expect(JSON.parse((await call('list_keywords', { query: 'girl in a bali outfit' })).text)).toEqual([{ keyword: 'bali outfit (resort)', description: 'crochet top, sarong, rattan bag' }]);
+    const none = await call('list_keywords', { query: 'castle' });
+    expect(none.text).toBe('no saved keywords match "castle"');
+    expect(none.isError).toBe(false);
+    expect(JSON.parse((await call('list_keywords')).text)).toHaveLength(2);
+    expect((await call('unlink_keyword', { keyword: 'HAIR' })).text).toBe('ok: removed "hair"');
+    const gone = await call('unlink_keyword', { keyword: 'hair' });
+    expect(gone.isError).toBe(true);
+    expect(gone.text).toMatch(/no saved keyword "hair".*list_keywords/);
+    expect(JSON.parse(await readFile(store, 'utf8')).links).toHaveLength(1);
+    expect(session.history.entries()).toHaveLength(0);
+    expect(session.sprite).toBe(sprite);
+  });
+
+  test('more than 50 matches are cut with a hint', async () => {
+    const { store, call } = await setup();
+    const links = Array.from({ length: 52 }, (_, i) => ({ keyword: `k${String(i).padStart(2, '0')}`, description: 'd' }));
+    await writeFile(store, JSON.stringify({ format: 'ahpixeleditor-keywords', version: 1, links }));
+    const t = (await call('list_keywords')).text;
+    expect(t).toMatch(/\n\(2 more; use a narrower query\)$/);
+    expect(JSON.parse(t.slice(0, t.lastIndexOf('\n')))).toHaveLength(50);
+  });
+
+  test('the image is copied under a generated name; kept on update; replaced and removed with the link', async () => {
+    const { call, dir, png } = await setup();
+    const r = await call('link_keyword', { keyword: 'bali', description: 'lace', image: png });
+    const first = / image (.+)$/.exec(r.text)![1];
+    expect(first).toMatch(/images[\\/][0-9a-f-]{36}\.png$/);
+    expect(first.startsWith(dir)).toBe(true);
+    await rm(png);
+    expect(JSON.parse((await call('list_keywords')).text)[0].image).toBe(first); // original gone, copy stays
+    expect((await call('link_keyword', { keyword: 'bali', description: 'lace and sash' })).text).toContain(first); // kept
+    const jpg = join(dir, 'b.jpg');
+    await writeFile(jpg, jpeg.encode({ data: Buffer.alloc(16), width: 2, height: 2 }, 80).data);
+    const second = / image (.+)$/.exec((await call('link_keyword', { keyword: 'bali', description: 'x', image: jpg })).text)![1];
+    expect(second).toMatch(/\.jpg$/);
+    expect(existsSync(first)).toBe(false);
+    expect(existsSync(second)).toBe(true);
+    await call('unlink_keyword', { keyword: 'bali' });
+    expect(await readdir(join(dir, 'images'))).toEqual([]);
+  });
+
+  test('bad input is an error and leaves the library unchanged', async () => {
+    const { call, dir, png, store } = await setup();
+    const gif = join(dir, 'a.gif'), fake = join(dir, 'fake.png'), big = join(dir, 'big.png');
+    await writeFile(gif, 'GIF89a');
+    await writeFile(fake, 'just text');
+    await writeFile(big, Buffer.concat([PNG.sync.write(new PNG({ width: 1, height: 1 })), Buffer.alloc(10 * 1024 * 1024)]));
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ keyword: 'a', description: 'd', image: 'ref.png' }, /absolute/],
+      [{ keyword: 'a', description: 'd', image: gif }, /\.png or \.jpg/],
+      [{ keyword: 'a', description: 'd', image: fake }, /not a PNG or JPEG/],
+      [{ keyword: 'a', description: 'd', image: big }, /larger than 10 MB/],
+      [{ keyword: 'a', description: 'd', image: join(dir, 'missing.png') }, /not a file/],
+      [{ keyword: 'a'.repeat(81), description: 'd' }, /1\.\.80/],
+      [{ keyword: ' ', description: 'd' }, /1\.\.80/],
+      [{ keyword: 'a\u0001b', description: 'd' }, /control/],
+      [{ keyword: 'a', description: '   ' }, /description/],
+    ];
+    for (const [args, re] of cases) {
+      const r = await call('link_keyword', args);
+      expect(r.isError, JSON.stringify(args).slice(0, 80)).toBe(true);
+      expect(r.text).toMatch(re);
+    }
+    expect(existsSync(store)).toBe(false);
+    expect(existsSync(join(dir, 'images'))).toBe(false);
+    expect((await call('link_keyword', { keyword: 'ok', description: 'd', image: png })).isError).toBe(false);
+  });
+
+  test('the 501st link is refused, but an existing one can still be updated', async () => {
+    const { call, dir, store } = await setup();
+    const links = Array.from({ length: 500 }, (_, i) => ({ keyword: `k${i}`, description: 'd' }));
+    const seed = JSON.stringify({ format: 'ahpixeleditor-keywords', version: 1, links });
+    await writeFile(store, seed);
+    const r = await call('link_keyword', { keyword: 'one more', description: 'd' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/full \(500 links\)/);
+    expect(await readFile(store, 'utf8')).toBe(seed);
+    expect((await call('link_keyword', { keyword: 'k7', description: 'new' })).text).toMatch(/updated/);
+    expect(existsSync(join(dir, 'images'))).toBe(false);
+  });
+
+  test('sprite links: saved, listed, replaced with the link; built-in precedence and unlink messages', async () => {
+    const built = await mkdtemp(join(tmpdir(), 'ahpe-kw-'));
+    const name = '00000000-0000-0000-0000-000000000001.json';
+    await mkdir(join(built, 'sprites'));
+    await writeFile(join(built, 'sprites', name), serializeSprite(new Session().sprite));
+    await writeFile(join(built, 'keywords.json'), JSON.stringify({ format: 'ahpixeleditor-keywords', version: 1, links: [{ keyword: 'slime', description: 'built-in blob', sprite: name }] }));
+    const dir = await mkdtemp(join(tmpdir(), 'ahpe-kw-'));
+    const { call } = await connect(new Session(), new KeywordLibrary(dir, built));
+    const saved = join(dir, 'mine.json');
+    await writeFile(saved, serializeSprite(new Session().sprite));
+
+    const listed = JSON.parse((await call('list_keywords', { query: 'slime' })).text);
+    expect(listed).toEqual([{ keyword: 'slime', description: 'built-in blob', sprite: join(built, 'sprites', name), builtin: true }]);
+    const gone = await call('unlink_keyword', { keyword: 'slime' });
+    expect(gone.isError).toBe(true);
+    expect(gone.text).toBe('"slime" is built in and cannot be removed; link_keyword with the same keyword replaces it with your own');
+
+    const r = await call('link_keyword', { keyword: 'slime', description: 'mine', sprite: saved });
+    expect(r.text).toMatch(/^ok: saved "slime" \(new\), sprite .*sprites[\\/][0-9a-f-]{36}\.json$/);
+    const mine = JSON.parse((await call('list_keywords', { query: 'slime' })).text);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ description: 'mine' });
+    expect(mine[0].builtin).toBeUndefined();
+    expect((await call('unlink_keyword', { keyword: 'slime' })).text).toBe('ok: removed "slime"; the built-in link is used again');
+    expect((await call('list_keywords', { query: 'slime' })).text).toContain('built-in blob');
+
+    const bad = await call('link_keyword', { keyword: 'x', description: 'd', sprite: 'rel.json' });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toMatch(/sprite path must be absolute/);
+  });
+
+  test('both keyword prompts use the library; reference pairs are offered for saving', async () => {
+    const { client } = await setup();
+    const get = async (name: string, args: Record<string, string>) =>
+      ((await client.getPrompt({ name, arguments: args })).messages[0].content as { text: string }).text;
+    for (const t of [await get('pixel_art_from_idea', { idea: 'castle' }), await get('pixel_art_from_image', { image: 'C:/a.png' })]) {
+      expect(t).toContain('list_keywords');
+      expect(t).toContain('link_keyword');
+    }
+    expect(await get('pixel_art_from_idea', { idea: 'girl', reference: 'bali outfit: C:/ref/b.png' })).toContain('save these pairs');
   });
 });

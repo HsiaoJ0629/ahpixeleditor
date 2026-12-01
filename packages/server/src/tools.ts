@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { basename, extname } from 'node:path';
 import { addApp } from './app.js';
 import { readImage } from './image.js';
+import { builtinKeywordsDir, defaultKeywordsDir, KeywordLibrary, normalizeKeyword } from './keywords.js';
 import { addPrompts, PROMPT_TIP } from './prompts.js';
 import { clampScale, encodePng, encodeSheetPng } from './png.js';
 import { BusyError, type Session } from './session.js';
@@ -27,8 +28,8 @@ const text = (t: string): Text => ({ content: [{ type: 'text', text: t }] });
 const changedPixels = (e: Entry) =>
   e.undo.reduce((n, u) => n + (u.kind === 'pixels' ? u.changes.length : 0), 0);
 
-export function createMcpServer(session: Session, editorDir?: string): McpServer {
-  const server = new McpServer({ name: 'ahpixeleditor', version: '0.3.0' });
+export function createMcpServer(session: Session, editorDir?: string, keywords = new KeywordLibrary(defaultKeywordsDir(), builtinKeywordsDir)): McpServer {
+  const server = new McpServer({ name: 'ahpixeleditor', version: '0.4.0' });
 
   const resolveTarget = (layer?: string, frame?: number) => {
     const l = layer === undefined ? session.currentLayer() : session.findLayer(layer);
@@ -249,20 +250,21 @@ export function createMcpServer(session: Session, editorDir?: string): McpServer
   });
 
   server.registerTool('import_pixel_art', {
-    description: 'Recreate a pixel-art image (an upscaled PNG or JPEG, e.g. a sprite or an AI-made pixel-art picture) as a new sprite: finds the pixel grid, takes one colour per art pixel, makes a plain light background transparent and builds a palette. Replaces the sprite and clears history, like create_sprite (cannot be undone). The size comes from the image (at most 256x256). If no pixel grid is found (the image was resized smoothly, or is not pixel art), it is scaled to fit 256 px and the result is approximate. Check the result with render_preview; for a closer result or a particular style, follow the pixel_art_from_image prompt.',
+    description: 'Recreate a pixel-art image (an upscaled PNG or JPEG, e.g. a sprite or an AI-made pixel-art picture) as a new sprite: finds the pixel grid, takes one colour per art pixel, makes a plain background (light, or one colour along most of the edge) transparent and builds a palette. Replaces the sprite and clears history, like create_sprite (cannot be undone). The size comes from the image (at most 256x256). If no pixel grid is found (the image was resized smoothly, or is not pixel art), it is scaled to fit 256 px and the result is approximate. Check the result with render_preview; for a closer result or a particular style, follow the pixel_art_from_image prompt.',
     inputSchema: {
       path: z.string().describe('a .png or .jpg file'),
       maxColors: int.min(2).max(247).optional().describe('palette colours before small accents get their own (default 40)'),
-      removeBackground: z.boolean().optional().describe('clear a plain light background around the art (default true)'),
+      removeBackground: z.boolean().optional().describe('clear a plain background around the art (default true)'),
       pixelSize: z.number().min(1).max(256).optional().describe('image pixels per art pixel, if detection gets it wrong'),
+      cleanup: z.boolean().optional().describe('clear a light grey halo on the outer edge and lone pixels, and recolour odd single pixels to their surroundings (default false; useful for approximate imports)'),
       name: z.string().min(1).max(200).optional().describe('layer name (default: the file name)'),
     },
-  }, async ({ path, maxColors, removeBackground, pixelSize, name }) => {
+  }, async ({ path, maxColors, removeBackground, pixelSize, cleanup, name }) => {
     // The tip is for the user (a slash command) and for Claude (the same steps, done by hand).
     const tip = ` ${PROMPT_TIP} Claude can also follow that prompt's steps directly: recreate the image with create_sprite, add_layer and draw_pixel_map.`;
     let art: ReturnType<typeof pixelArtFromImage>;
     try {
-      art = pixelArtFromImage(await readImage(path), { maxColors, removeBackground, pixelSize }); // before the lock: a bad file changes nothing
+      art = pixelArtFromImage(await readImage(path), { maxColors, removeBackground, pixelSize, cleanup }); // before the lock: a bad file changes nothing
     } catch (e) {
       return { ...text(`import failed: ${e instanceof Error ? e.message : String(e)}.${tip}`), isError: true };
     }
@@ -272,7 +274,8 @@ export function createMcpServer(session: Session, editorDir?: string): McpServer
     const how = art.how === 'set' ? ' (scale as given)' : art.how !== 'fitted' ? ''
       : art.fittedBecause === 'too big' ? ' (the art at its own grid is bigger than 256 px, so it was scaled to fit; the result is approximate)'
       : ' (no pixel grid found, so scaled to fit 256 px; the result is approximate)';
-    return text(`ok: grid ${art.grid.size} px per art pixel${how} -> ${art.width}x${art.height} sprite with ${art.colors.length} colours (plus transparent)${art.how === 'fitted' ? '.' + tip : ''}`);
+    const c = art.cleaned, cleaned = c ? `; cleanup: ${c.halo} halo and ${c.lone} lone pixels cleared, ${c.stray} odd pixels recoloured` : '';
+    return text(`ok: grid ${art.grid.size} px per art pixel${how} -> ${art.width}x${art.height} sprite with ${art.colors.length} colours (plus transparent)${cleaned}${art.how === 'fitted' ? '.' + tip : ''}`);
   });
 
   const jsonPath = z.string().regex(/\.json$/i, 'path must end in .json');
@@ -299,6 +302,50 @@ export function createMcpServer(session: Session, editorDir?: string): McpServer
     session.replace(sprite);
     const s = session.sprite;
     return text(`ok: loaded ${path} (${s.width}x${s.height}, ${s.layers.length} layers, ${s.frames.length} frames)`);
+  });
+
+  // The keyword library is the user's own settings on disk, not the sprite: no lock, no session, no undo step (decision 24).
+  const fail = (e: unknown) => ({ ...text(e instanceof Error ? e.message : String(e)), isError: true });
+
+  server.registerTool('link_keyword', {
+    description: 'Save what a keyword looks like in the user\'s local keyword library, optionally with a reference image and/or a sprite file (a .json written by save), both copied into the library. Linking an existing keyword updates it; without image or sprite the old one is kept. Use a bracketed reading when a word has several, e.g. "bali outfit (resort)". Only save after the user agrees. Does not change the sprite and has no undo step.',
+    inputSchema: {
+      keyword: z.string().max(1000).describe('1..80 characters; stored trimmed and lower case'),
+      description: z.string().max(5000).describe('1..1000 characters: the concrete picture (garments and cuts, materials, colours, patterns, accessories, shapes)'),
+      image: z.string().max(1000).optional().describe('absolute path to a .png or .jpg file of at most 10 MB'),
+      sprite: z.string().max(1000).optional().describe('absolute path to a .json file written by save, of at most 10 MB'),
+    },
+  }, async ({ keyword, description, image, sprite }) => {
+    try {
+      const r = await keywords.link(keyword, description, image, sprite);
+      return text(`${r.note ? `note: ${r.note}\n` : ''}ok: saved "${r.keyword}" (${r.created ? 'new' : 'updated'})${r.imagePath ? `, image ${r.imagePath}` : ''}${r.spritePath ? `, sprite ${r.spritePath}` : ''}`);
+    } catch (e) { return fail(e); }
+  });
+
+  server.registerTool('unlink_keyword', {
+    description: 'Remove a keyword (and its copied image and sprite) from the user\'s local keyword library. Does not change the sprite.',
+    inputSchema: { keyword: z.string().max(1000) },
+  }, async ({ keyword }) => {
+    try {
+      const kw = normalizeKeyword(keyword), r = await keywords.unlink(keyword);
+      if (r.removed) return text(`ok: removed "${kw}"${r.builtin ? '; the built-in link is used again' : ''}`);
+      return fail(r.builtin ? `"${kw}" is built in and cannot be removed; link_keyword with the same keyword replaces it with your own`
+        : `no saved keyword "${kw}"; use list_keywords to see the saved ones`);
+    } catch (e) { return fail(e); }
+  });
+
+  server.registerTool('list_keywords', {
+    description: 'List the saved and built-in keyword links (keyword, description, image path, sprite path, builtin) that match a request or keyword; no query lists them all (at most 50). Look at an image with its path when it has one; a sprite path can be opened with load. Does not change the sprite.',
+    inputSchema: { query: z.string().max(1000).optional().describe('the user\'s request or a keyword') },
+  }, async ({ query }) => {
+    try {
+      const r = await keywords.list(query);
+      const note = r.note ? `note: ${r.note}\n` : '';
+      if (!r.total) return text(`${note}the keyword library is empty`);
+      if (!r.links.length) return text(`${note}no saved keywords match "${query}"`);
+      const list = JSON.stringify(r.links.map((l) => ({ keyword: l.keyword, description: l.description, image: l.imagePath, sprite: l.spritePath, builtin: l.builtin })), null, 1);
+      return text(`${note}${list}${r.more ? `\n(${r.more} more; use a narrower query)` : ''}`);
+    } catch (e) { return fail(e); }
   });
 
   addPrompts(server);

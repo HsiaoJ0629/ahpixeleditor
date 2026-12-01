@@ -1,6 +1,6 @@
 # ahpixeleditor: design
 
-Status: 0.2.0 in progress (Phases 2-5 of the roadmap; decisions 14-17 and sections 8-10 plan Phases 3-6). Update this file whenever a decision changes. The roadmap (kept locally, not in the repo) holds the steps;
+Status: 0.4.0 (keyword library and built-in library, decisions 24-25, §11); 0.5.0 character kits are planned (decision 26, §12). Update this file whenever a decision changes. The roadmap (kept locally, not in the repo) holds the steps;
 this file holds the reasons and the shapes other packages depend on.
 
 Inspired by Aseprite. Everything here is described in our own words; Aseprite files are linked,
@@ -229,6 +229,10 @@ Common rules
 | `export_aseprite(path)` | no | `Sprite:saveCopyAs("x.aseprite")` | `.aseprite` / `.ase` path; whole document (decision 14, §8). |
 | `open_editor()` | no | (none) | Only when the client renders MCP Apps; shows the editor in the conversation (decision 16, §10). |
 | `editor_sync(since, msgs)` | via `msgs` | (none) | App-only (hidden from the model): the embedded editor's channel (§10). |
+| `link_keyword(keyword, description, image?)` | no | (none) | Keyword library on disk, not the document; no transaction (decision 24, §11). |
+| `unlink_keyword(keyword)` | no | (none) | Same. |
+| `list_keywords(query?)` | no | (none) | Forgiving keyword match (§11). |
+| `paste_sprite(path, x?, y?, layer?, below?, frame?)` | yes | (none; nearest is pasting a cel) | Adds a saved sprite's layers as new layers, pixels keep their palette indexes (decision 26, §12). |
 
 Not mirrored (on purpose): brushes, inks, selections, tags, slices, tilesets, `app.transaction`
 (every tool call already is one), `redo` (not asked for; the user has redo in the editor).
@@ -388,10 +392,104 @@ type ClientMsg =
     browser and sends it as an ordinary `load`, so no new protocol message; `import_pixel_art` reads
     PNG (pngjs) or JPEG (`jpeg-js`, BSD-3-Clause, with its resolution and memory caps), 32 MB and
     4096 px per side at most. Tested on eight real images (Wikimedia Commons and the user's own).
+    Optional `cleanup` (off by default; the editor dialog does not offer it yet): before the crop, clears light
+    grey halo cells on the outer edge (up to 3 deep; saturated thin details stay), lone cells, and
+    recolours a cell none of its 8 neighbours shares to the colour at least 5 of them share. Added after
+    the beach-girl test, where both AI-image imports needed this same pass by script.
 22. **Rename layer and the recreate prompt (0.3.0):** renaming is `setLayerProps {name}` (undoable),
     in the editor and as `rename_layer`. The server registers an MCP prompt, `pixel_art_from_image`
     (image, style), with the recreate-by-hand recipe as the fallback when the import is not good
     enough; import errors and approximate results point to it.
+23. **Draw-from-idea prompt:** a second MCP prompt, `pixel_art_from_idea` (idea, style), expands a short
+    request into a pixel-art brief (popular conventions for the subject, view, size, palette ramps,
+    details), then draws it with the normal tools. A prompt, not a tool: the drawing is still ordinary
+    tool calls, so undo and the one-call-one-transaction rule are unchanged. Scenes get a layout pass
+    (focal point, framing border, leading paths, story spots, 15-30 props) and craft rules (textured
+    surfaces, clustered tree canopies, selective outlines, cast shadows), because a first test gave a
+    sparse 64x48 side view where a cozy 3/4 top-down scene was wanted. Tests on one object, an animated
+    action, two objects, a scene and an attack effect added: kinds for compositions, animations and effects
+    (frames, timing, fixed anchor), thin ground-only shadows, cropped draw calls, and sprite-sheet review.
+    An optional `reference` image: if it shows the subject, import it and clean it up (an approximate
+    import of an illustration kept far more detail than drawing by hand); if it is a style, import it once
+    to measure proportions, outline and tones instead of guessing. Both prompts now offer an image-model
+    route (the user's own generator, e.g. Gemini) for detailed characters and big outfit or design changes,
+    with shared wording for that model's prompt: a keep-list for edits, a crisp grid with flat colours, and a
+    plain background the subject does not use, with a margin and no ground shadow. A generator edit kept the
+    character and redrew clothes with real cuts and patterns; recolouring pixels stayed locked to old shapes
+    and twice lost a part (a sleeve, a hand). Both prompts start by linking each keyword of the request to a
+    concrete picture, and ask the user (options or a reference image) when a keyword has several readings:
+    "Bali outfit" was drawn as traditional dress while the user's generator made resort wear. `reference`
+    may link keywords to images ("bali outfit: a.png; hair: b.png").
+    The image prompt may tell Claude to save the sprite, edit the saved file with a script and `load` it back
+    for edits of thousands of pixels. This goes around the drawing commands, so it is allowed only through
+    `save`/`load` (the file format stays the contract) and the prompt must say that it clears undo and to keep
+    the original file. Copying many long `draw_pixel_map` rows by hand produced wrong-length rows; the file
+    route is exact.
+24. **Keyword library:** the keyword links of decision 23 are kept between sessions, so each user's
+    answers improve later results. Details in §11.
+    - *Not the document.* The library is the user's own settings on disk, like a file written by `save` or
+      `export_png`. Its tools never touch the sprite, the session, the history or the lock, so they add no
+      transaction and no undo step, and need no core command. The rules "nothing changes the document except
+      commands" and "one tool call = one transaction" are about the sprite and stay as they are; a library
+      change is undone with another library call (`link_keyword` again, or `unlink_keyword`).
+    - *Local and private.* One folder per user on this machine, nothing uploaded. Images are copied in
+      (links survive the original moving) and may be copyrighted, so they are never shared or published.
+      Sharing between users (for example text-only descriptions) is out of scope for now. (Decision 25 adds a
+      built-in library shipped with the server; the user's own library stays private as described here.)
+    - *Claude decides what to save, and only with the user's yes.* The prompts look keywords up first, ask
+      only when one is missing or ambiguous, let a phrase in the request win over a saved link, and offer to
+      save the user's answer or an approved result. The server does not parse the `reference` argument; the
+      prompt asks Claude to offer saving its pairs.
+    - *Small:* Node `fs`/`path`/`os`/`crypto` only, no new dependency; one JSON file, rewritten whole.
+25. **References as sprite code, and a built-in library:** Claude draws by writing palette indexes at x,y
+    and only glances at downscaled renders, so a reference picture helps little. The same reference as a
+    save file (palette + pixel grid) is exact data: Claude `load`s it and reads it with `get_pixels` and
+    `get_sprite_info`, then copies, measures, masks and recolours it with the normal tools. Details in §11.
+    - *A link may hold a sprite file* (`sprite`, a `.json` written by `save`) next to or instead of an image.
+      Both are optional and independent: a picture of a look and its pixel code are both useful, and
+      allowing both costs nothing. The file is checked with core's `deserializeSprite` before it is
+      copied, so a stored sprite always loads.
+    - *No new tool.* Using a sprite reference is `load` (replaces the sprite and clears undo; save the
+      work first) then `get_pixels`. No "import as layer" tool until a real need shows up.
+    - *Built-in library:* `packages/server/library/`, the same `keywords.json` format and folder layout,
+      shipped in the npm package and read-only. `list_keywords` searches both; on the same keyword the
+      user's link wins (that is how a user replaces a built-in); results mark built-in links. Unlinking a
+      keyword that exists only as built-in is an error. Built-in links hold sprites only, no images (the
+      point is code; images are larger and their licences harder).
+    - *Licence:* every built-in sprite is listed in `THIRD_PARTY_NOTICES.md` with its keyword and its
+      origin (drawn for the project, or which image generator made the source and under which terms).
+      A sprite converted from a generator whose terms forbid selling or redistributing outputs is not
+      shipped: MIT lets anyone sell copies.
+26. **Character kits (0.5.0):** human-like characters are assembled from parts instead of shipped as
+    whole figures (paper doll). One full body per hairstyle costs 10-15 KB, cannot take another body's
+    hair, and multiplies with every body, skin, race and accessory. Details in §12.
+    - *Families share a head.* A family (`chibi`, later `normal`) has one canvas size and one head outline at
+      the same pixels in every body of the family. Head parts (hair, ears, horns, hats, glasses, earrings)
+      therefore fit every body of their family without per-body numbers. Bodies differ below the neck;
+      hands, back and tail points are listed per body as anchors. A different head size is a new family.
+    - *One library palette, recolour by ramps.* Every kit sprite (bases and parts) uses the same fixed
+      palette (§12): skin, hair, eyes and three materials are fixed slots. Skin tone and hair colour are a
+      palette change (one `set_palette`, one undo step), never extra sprites. Ramps to choose from are
+      text-only built-in links (`skin (ramps)`, `hair (ramps)`). The idea of fixed swappable ramps is the
+      usual paper-doll approach (the LPC character generator swaps palettes the same way); we use only the
+      idea: LPC art is CC-BY-SA/GPL and none of it is in this repo or used as a generator input.
+    - *Paste by index, a new tool.* Decision 25 deferred an "import as layer" tool until a real need; this is
+      it: without one, Claude would copy a part through `get_pixels` and `draw_pixel_map`, which produced
+      wrong-length rows before (decision 23). `paste_sprite` adds a saved sprite's layers as new layers, one
+      transaction. Pixels keep their palette indexes, so a part takes the target's current skin and hair
+      colours, even after a recolour. No colour-matching merge: no request needs it yet, and kit sprites share one
+      palette. An index the target palette does not have is an error, never a silent wrong colour.
+    - *Layer order without a move-layer command.* `addLayer` gets an optional insert `index`; `paste_sprite`
+      takes `below` (a layer) so back parts (hair back, wings, tail) go under the body after the base is loaded.
+    - *Placement is text, checked by a test.* A base description lists its anchors and a part description
+      its pin (§12). No new `keywords.json` field, no tool change in `link_keyword`: user links can follow
+      the same convention, and a library test parses the built-in ones and checks that every part fits.
+    - *Size budget.* The built-in library stays under 1 MiB and each file under 32 KB, enforced by a test.
+      Kit parts are saved cropped to their pixels (cels are always sprite-sized, so an uncropped part costs
+      as much as a base).
+    - *Generated full bodies are not the kit.* The full-body chibi bases made one per hairstyle are source
+      material: the canonical bodies are picked from them and made bald, the rest are not shipped.
+    - *Front view only* in 0.5.0; back and side views of parts are later work.
 
 ## 7. Editor (`packages/editor`)
 
@@ -550,3 +648,200 @@ Dependency: `@modelcontextprotocol/ext-apps` `^1.7` (MIT). The 1.7 line peers on
 `devDependency` only (bundled into the editor build); the server writes `_meta` and the MIME
 string itself, so the published package gains no runtime dependency. Recorded in
 `THIRD_PARTY_NOTICES.md` because the bundle ships inside the package.
+
+---
+
+## 11. Keyword library (decision 24)
+
+**Where.** `AHPIXELEDITOR_KEYWORDS_DIR` if set (every test passes its own temp dir, so no test touches the real library), else `~/.ahpixeleditor/keywords`
+(`os.homedir()`). Read at server start like `AHPIXELEDITOR_PORT` and passed in; nothing is created until
+the first `link_keyword`.
+
+```
+<dir>/keywords.json
+<dir>/images/<uuid>.png | <uuid>.jpg     // copies; names made by the server
+<dir>/sprites/<uuid>.json                // copies of save files (decision 25)
+```
+
+**Built-in library** (decision 25): `packages/server/library/`, same layout and file format, read-only.
+The server finds it next to its own code (`new URL('../library/', import.meta.url)`, which is
+`packages/server/library/` both from `src/` and from `dist/`) and it is in the package's `"files"`.
+It is made with the tools themselves: point `AHPIXELEDITOR_KEYWORDS_DIR` at it and call `link_keyword`.
+Built-in links have no `image`; they have a `sprite`, except the text-only kit and ramp links of decision 26 (§12). A test checks this, that every sprite loads, that no
+file in `sprites/` is unreferenced, and the size budget of §12.
+
+**`keywords.json`**, version 1, rewritten whole on every change, links sorted by keyword:
+
+```ts
+interface KeywordFile {
+  format: 'ahpixeleditor-keywords';
+  version: 1;
+  links: { keyword: string; description: string; image?: string /* file name in images/ */; sprite?: string /* file name in sprites/ */ }[];
+}
+```
+
+**Keywords.** Stored normalised: trimmed, runs of whitespace made one space, lower case. 1..80 chars
+after that, no control characters. Several readings of one word are separate keywords with a qualifier
+in brackets: `bali outfit (traditional)`, `bali outfit (resort)`. A keyword is unique; linking an
+existing one updates it. At most 500 links.
+
+**Descriptions.** Trimmed, 1..1000 chars: the concrete picture (garments and cuts, materials, colours,
+patterns, accessories, shapes), not the word repeated.
+
+**Images.** Optional, given as an absolute path to an existing `.png`, `.jpg` or `.jpeg` file of at
+most 10 MB whose first bytes are a PNG or JPEG signature. It is copied to `images/<randomUUID>.<png|jpg>`
+(extension from the content); the source name never becomes part of a stored path. Linking again
+without `image` keeps the old image; with `image` it replaces it. A stored `image` must match
+`^[0-9a-f-]{36}\.(png|jpg)$` when the file is read; anything else makes the file invalid, so a
+hand-edited `keywords.json` can never make the server read or delete a file outside `images/`.
+
+**Sprites** (decision 25). Optional, given as an absolute path to an existing `.json` file of at most
+10 MB that core's `deserializeSprite` accepts (errors: "sprite path must be absolute", "sprite must be a
+.json file written by save", "sprite is larger than 10 MB", "<path>: <reason from deserializeSprite>"). The
+bytes are copied unchanged to `sprites/<randomUUID>.json`. Same rules as images: linking again without
+`sprite` keeps the old one, with `sprite` replaces it; a stored `sprite` must match
+`^[0-9a-f-]{36}\.json$`; a link may have an image, a sprite, both or neither.
+
+**Writes.** One change at a time (a promise queue inside the library). Order: copy the new image and sprite,
+write `keywords.json.tmp`, rename it over `keywords.json`, then delete the replaced or unlinked
+image and sprite. A crash leaves the old file or the new one, never half of one; at worst an orphan image.
+
+**Reading.** Missing file or folder: an empty library. Invalid JSON or a wrong shape: the file is
+renamed to `keywords.corrupt-<ms>.json` (kept for the user), a line goes to stderr, the library
+starts empty and the tool result says so. A newer `version`: reads and writes are refused with an
+error ("made by a newer ahpixeleditor"), the file is left alone. An image or sprite file that is gone is
+reported as missing. A built-in `keywords.json` that cannot be read is an error, never moved aside.
+
+**Built-in and user links together.** `list_keywords` matches the union of both libraries; when a
+keyword is in both, only the user's link is listed. Limits (500 links) count the user's links only.
+Linking a built-in keyword creates the user's own link, which then hides the built-in one; unlinking it
+shows the built-in one again.
+
+**Matching** (`list_keywords(query)`), case-insensitive, on the keyword only (not the description).
+Words are runs of letters or digits, with a simple plural turned singular on both sides ("heads" → "head",
+"dresses" → "dress"; words of 3 letters or less and words ending in "ss" are kept). A link matches when either
+1. every query word is a whole word of its keyword ("bali" finds "bali outfit (resort)"; "human" does not find "humanoid base"), or
+2. every word of its keyword outside brackets is a word of the query ("girl in a bali outfit" finds
+   both bali outfit links).
+No query, or an empty one, lists everything. At most 50 results, sorted by keyword.
+
+**Tools.** None of them waits for the user lock or touches the session.
+
+| Tool | Result text |
+|------|-------------|
+| `link_keyword(keyword, description, image?, sprite?)` | `ok: saved "<keyword>" (new \| updated)`, plus `, image <absolute path of the copy>` and `, sprite <absolute path of the copy>` when it has them |
+| `unlink_keyword(keyword)` | `ok: removed "<keyword>"`, plus `; the built-in link is used again` when one exists; built-in only: error `"<keyword>" is built in and cannot be removed; link_keyword with the same keyword replaces it with your own`; unknown keyword: error `no saved keyword "<keyword>"; use list_keywords to see the saved ones` |
+| `list_keywords(query?)` | JSON `[{ keyword, description, image?, sprite?, builtin? }]` with `image` and `sprite` as absolute paths and `builtin: true` on built-in links; no match: `no saved keywords match "<query>"` (not an error); both libraries empty: `the keyword library is empty` |
+
+Validation errors are MCP errors with the reason ("image must be a .png or .jpg file", "image is
+larger than 10 MB", "image path must be absolute", "<path> is not a PNG or JPEG file", "the keyword
+library is full (500 links)"); the library is unchanged.
+
+Known limit: results give image paths, which Claude Code can open; a client that cannot read local
+files sees only the description. `shortcut: paths only, return image content from list_keywords if
+Claude Desktop users need the pictures.`
+
+---
+
+## 12. Character kits (decision 26)
+
+**Families.** A family is a head size and a canvas. Every body of a family is a sprite of exactly the
+family canvas, with the same head outline (skull and top of the neck; the face may differ) at the same
+pixels and feet on the same row. The canvas leaves room around the body for hats and wings (about 12 px
+on each side and above the head). 0.5.0 builds `chibi` (about 3 heads tall); `normal` (about 6-7 heads,
+with `tall` as a body of the same family) comes after it. A child or elderly head is a new family (later).
+
+**Library palette** (32 slots, the same in every kit sprite; colours are our own, chosen by eye):
+
+| Slots | Use |
+|-------|-----|
+| 0 | transparent |
+| 1 | outline |
+| 2-5 | skin, darkest to lightest (elf ears, bare horns use it too) |
+| 6-9 | hair, darkest to lightest (also fur: beast ears, fur tails) |
+| 10-11 | eye iris dark, light |
+| 12 | white (eye whites, highlights, teeth) |
+| 13 | mouth and blush |
+| 14-16 | base top (tank top) |
+| 17-19 | base bottom (shorts) |
+| 20-21 | shoes |
+| 22-25 | metal (blades, frames of glasses, earrings, armour bits) |
+| 26-28 | wood and leather (staffs, bags, belts, hat brims) |
+| 29-31 | accent (horns, wings, hat cloth, gems) |
+
+Two parts that use the same material change colour together; that is accepted (Claude can redraw one).
+Outfits Claude draws add their own colours after slot 31.
+
+**Keywords.** `<family> <words a request contains> (<slot or variant>)`, because matching needs every
+unbracketed word in the request (§11): `chibi girl (base)`, `chibi muscular (base)`, `chibi ponytail (hair)`,
+`chibi elf (ears)`, `chibi cat (ears)`, `chibi cat (tail)`, `chibi demon (horns)`, `chibi glasses (round)`,
+`chibi witch hat (hat)`, `chibi sword (held)`. Races use the race word (users say "elf girl"); accessories use the
+object word (users say "glasses"). `list_keywords("chibi")` is the catalogue of a family (at most 50
+results, so a family stays under 50 links). Text-only links: `chibi (kit)` (canvas, layer order, how to
+assemble), `skin (ramps)`, `hair (ramps)` (named 4-colour ramps for slots 2-5 and 6-9, including
+fantasy skins such as green, blue and grey).
+
+**Descriptions.** Short (parts at most 300 characters) so the family catalogue stays small. Fixed phrases,
+parsed by a library test:
+- every kit sprite: `<w>x<h> px` (as today);
+- a base: `Anchors: head X,Y; hand-l X,Y; hand-r X,Y; back X,Y; tail X,Y.` (`head` is the same in every
+  body of a family; the others are per body; `hand-l` is the figure's left hand, on the viewer's right);
+- a part: `Pin: <anchor> X,Y.` = the point in the part that goes on that anchor, so the part is pasted at
+  `(anchorX - X, anchorY - Y)`. A two-piece part (hair with a back piece) has layers named `back` and
+  `front`, pasted separately.
+
+**Layer order** (bottom to top), written in `chibi (kit)`: back pieces (hair `back`, wings, tail), body,
+outfit drawn by Claude, hair `front`, ears, horns, hat, glasses and earrings, held items.
+
+**Assembly** (what `chibi (kit)` tells Claude): save any work; `load` the base (a new character, like
+`create_sprite`); paste back pieces with `below` set to the body layer; draw the outfit on a new layer
+(`add_layer`, reading the body with `get_pixels`); then paste the front parts on top in layer order (a part
+added later that belongs lower uses `below`); recolour skin and hair with one `set_palette` (read the
+palette with `get_sprite_info`, replace slots 2-5 / 6-9 with a ramp).
+
+**`paste_sprite(path, x?, y?, layer?, below?, frame?)`** (server tool, one transaction, `author: 'ai'`,
+waits for the user lock like other drawing tools):
+- `path`: an absolute path to a save file (at most 10 MB, checked with `deserializeSprite`); usually a
+  `sprite` path from `list_keywords`. Its frame 0 is pasted into `frame` (default the current frame).
+- `x`, `y`: integers (default 0, may be negative), where the pasted sprite's top-left lands.
+- `layer`: paste only the source layer with this name (error if none); default all layers that have pixels.
+- `below`: a target layer (id or name); the new layers go just under it. Default: on top.
+- Each pasted layer becomes a new layer with the source layer's name, in source order; the topmost new
+  layer becomes current. Pixels keep their indexes; index 0 is skipped (transparent shows through);
+  pixels outside the canvas or the AI area are skipped. The palette is never changed, so the tool works
+  while an AI area is set.
+- Errors, document unchanged: the source uses an index the target palette does not have ("<path> uses
+  colour <i> but this sprite has <n> colours; paste_sprite keeps colour indexes, so both sprites need the
+  same palette"), nothing to paste (every pasted pixel is 0 or off the canvas), bad `layer` or `below`.
+- Result: `ok: pasted <n> layer(s) "<names>" at <x>,<y>`.
+
+```ts
+// core/src/paste.ts (pure), exported from index.ts
+function pasteCmds(target: Sprite, source: Sprite, opts: {
+  x: number; y: number; frame: number;
+  layer?: string;          // source layer name
+  below?: string;          // target layer id
+  newLayerId: () => string;
+}): Cmd[];                 // [addLayer{index?}, setPixels, addLayer, setPixels, ...]; throws on the errors above
+// commands.ts: addLayer gains `index?: number` (0..layers.length, integer; default on top); undo unchanged
+```
+
+**Making kit sprites** (repeatable, scripts under `packages/server/scripts/` are not in the npm package):
+- Small parts (ears, horns, glasses, earrings, hats, held items, tails, simple wings): drawn by Claude in
+  code on a layer above the canonical base, using only library palette slots, then cropped and saved.
+- Bodies and hair: the canonical base is upscaled x8 (nearest) onto a flat green 1024x1024 canvas at a
+  multiple of 8, and the generator (SDXL base 1.0 + pixel-art-xl LoRA, the only shippable pair, decision 25)
+  repaints only a masked region: the hair region for a hairstyle, the region below the neck for a body.
+  The result is imported at grid 8, aligned to the base by the offset where unchanged pixels match best,
+  and the changed pixels become the part.
+- `remap-palette.mjs <in.json> <map.json> <out.json>`: rewrites indexes into library slots (map written by
+  hand or by Claude: old index to slot) and drops unused colours.
+- `extract-part.mjs <base.json> <edited.json> <out.json>`: pixels that differ from the base; those where the
+  base is transparent go to layer `back`, the rest to `front`; cropped to their bounding box; prints the
+  pin for the description.
+
+**Size budget** (test): every file under `packages/server/library/` together at most 1 MiB, each sprite
+file at most 32 KB, kit sprites use exactly the library palette and at most 2 layers. Estimate for 0.5.0:
+4 chibi bodies on an about 80x120 canvas about 14 KB each, 10 hairstyles about 6 KB each, about 15 small
+parts about 1-2 KB each: about 140 KB for the chibi kit; the `normal` family about 70 KB; the whole
+library about 300 KB (gzip in the npm package roughly a third of that).
