@@ -31,6 +31,8 @@ const KEYWORDS_STEP = `Before drawing, link each keyword of the request (outfit,
 to a concrete picture: what it looks like (garments and cuts, materials, colours, patterns, accessories, shapes).
 - Look it up first: call list_keywords with the request (or with each keyword). A saved link is the user's own
   earlier answer: use its description, and look at its image if it has one.
+- The user's own links show their taste: call list_keywords with mine true once and look at a few of their
+  sprites (size, palette, outline, shading, proportions). Draw in that style unless the request asks otherwise.
 - A phrase in this request wins over a saved link ("bali outfit, traditional this time").
 - Ask the user only when a keyword has no saved link and more than one reading (or you do not know it well), or
   when several saved links match and the request does not say which. Show the readings as short options and ask

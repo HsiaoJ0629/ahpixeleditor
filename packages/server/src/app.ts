@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import type { ClientMsg, ServerMsg } from '@ahpixeleditor/core';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { handleMessage } from './messages.js';
+import type { KeywordLibrary } from './keywords.js';
+import { handleLibrary, handleMessage, isLibraryMsg } from './messages.js';
 import type { Session } from './session.js';
 
 // MCP App (design.md section 10). Written by hand so the published package needs no ext-apps dependency.
@@ -33,7 +34,7 @@ export async function editorHtml(editorDir: string): Promise<string> {
  * MCP Apps on, the server cannot tell an app call from a model call: it relies on the host hiding
  * app-only tools (visibility ['app']) from the model.
  */
-export function addApp(server: McpServer, session: Session, editorDir: string): () => void {
+export function addApp(server: McpServer, session: Session, editorDir: string, keywords: KeywordLibrary): () => void {
   const open = server.registerTool('open_editor', {
     description: 'Show the pixel editor in the conversation (Claude Desktop). It changes nothing; the editor is also at http://localhost:7777.',
     _meta: { ui: { resourceUri: URI }, 'ui/resourceUri': URI },
@@ -43,13 +44,14 @@ export function addApp(server: McpServer, session: Session, editorDir: string): 
     description: 'Used by the embedded editor only.',
     inputSchema: { since: z.number().int().min(-1), msgs: z.array(z.record(z.string(), z.unknown())).max(100) },
     _meta: { ui: { visibility: ['app'] } },
-  }, ({ since, msgs }) => {
+  }, async ({ since, msgs }) => {
     const out: ServerMsg[] = [];
     const holder = {}; // polls are not connections, so no user lock (design.md section 10)
     for (const m of msgs as unknown as ClientMsg[]) {
       try {
         if (m?.type === 'lock' || m?.type === 'unlock') throw new Error('the embedded editor does not use the lock');
-        handleMessage(session, holder, m, (r) => out.push(r));
+        if (isLibraryMsg(m)) out.push(await handleLibrary(keywords, m));
+        else handleMessage(session, holder, m, (r) => out.push(r));
       } catch (e) {
         out.push({ type: 'error', message: e instanceof Error ? e.message : String(e) });
       }

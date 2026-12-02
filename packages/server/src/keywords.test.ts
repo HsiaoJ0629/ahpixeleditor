@@ -237,3 +237,79 @@ describe('sprites and the built-in library', () => {
     expect(await find('human')).toEqual([]); // whole words only
   });
 });
+
+describe('Library tab methods (decision 27)', () => {
+  const sprite = serializeSprite(createSprite(4, 4));
+  const builtin = async () => {
+    const b = await tmp(), name = '00000000-0000-0000-0000-000000000001.json';
+    await mkdir(join(b, 'sprites'));
+    await writeFile(join(b, 'sprites', name), sprite);
+    await writeFile(join(b, 'keywords.json'), file([{ keyword: 'slime', description: 'built in', sprite: name }]));
+    return b;
+  };
+
+  test('link takes sprite text, checked like a file; files returns it', async () => {
+    const { kw } = await lib();
+    const r = await kw.link('cat', 'grey cat', undefined, { text: sprite });
+    expect(await readFile(r.spritePath!, 'utf8')).toBe(sprite);
+    expect(await kw.files('CAT')).toMatchObject({ keyword: 'cat', sprite });
+    await expect(kw.link('bad', 'd', undefined, { text: '{}' })).rejects.toThrow(/^sprite: /);
+    await expect(kw.files('nope')).rejects.toThrow('no saved keyword "nope"');
+    expect((await kw.list()).links.map((l) => l.keyword)).toEqual(['cat']);
+  });
+
+  test('setEnabled hides a link (user or built-in) from list unless withDisabled; rename and unlink keep it tidy', async () => {
+    const kw = new KeywordLibrary(await tmp(), await builtin());
+    await kw.link('cat', 'grey cat');
+    await kw.setEnabled('slime', false);
+    await kw.setEnabled('CAT', false);
+    expect((await kw.list()).links).toEqual([]);
+    expect((await kw.list(undefined, { withDisabled: true })).links.map((l) => [l.keyword, l.disabled])).toEqual([['cat', true], ['slime', true]]);
+    await kw.rename('cat', 'kitten');
+    expect((await kw.list(undefined, { withDisabled: true })).links.find((l) => l.keyword === 'kitten')?.disabled).toBe(true);
+    await kw.setEnabled('kitten', true);
+    expect((await kw.list()).links.map((l) => l.keyword)).toEqual(['kitten']);
+    await kw.setEnabled('kitten', false);
+    await kw.unlink('kitten');
+    await kw.link('kitten', 'again');
+    expect((await kw.list()).links.map((l) => l.keyword)).toEqual(['kitten']); // a re-add starts on
+    await expect(kw.setEnabled('nope', false)).rejects.toThrow('no saved keyword "nope"');
+    // a new link over a disabled built-in starts on
+    await kw.link('slime', 'my slime');
+    expect((await kw.list('slime')).links.map((l) => [l.keyword, l.builtin])).toEqual([['slime', undefined]]);
+  });
+
+  test('a malformed disabled list is ignored, never a reason to set the library aside', async () => {
+    const { dir, kw } = await lib();
+    await writeFile(join(dir, 'keywords.json'), JSON.stringify({ format: 'ahpixeleditor-keywords', version: 1, links: [{ keyword: 'a', description: 'b' }, { keyword: 'c', description: 'd' }], disabled: [1, 'c'] }));
+    const r = await kw.list();
+    expect(r.note).toBeUndefined();
+    expect(r.links.map((l) => l.keyword)).toEqual(['a']);
+  });
+
+  test('list: mine leaves out built-in links; max lifts the 50 cap', async () => {
+    const dir = await tmp(), kw = new KeywordLibrary(dir, await builtin());
+    for (let i = 0; i < 55; i++) await kw.link(`k${i}`, 'd');
+    expect((await kw.list()).links).toHaveLength(50);
+    expect((await kw.list(undefined, { max: Infinity })).links).toHaveLength(56);
+    const mine = await kw.list(undefined, { mine: true, max: Infinity });
+    expect(mine.total).toBe(55);
+    expect(mine.links.some((l) => l.builtin)).toBe(false);
+  });
+
+  test('rename keeps the files; built-in, unknown and taken keywords are refused', async () => {
+    const dir = await tmp(), kw = new KeywordLibrary(dir, await builtin());
+    const { spritePath } = await kw.link('cat', 'grey cat', undefined, { text: sprite });
+    await kw.link('dog', 'brown dog');
+    expect(await kw.rename('cat', '  Kitty ')).toEqual({ keyword: 'kitty' });
+    const l = (await kw.list('kitty')).links[0];
+    expect(l).toMatchObject({ keyword: 'kitty', description: 'grey cat', spritePath });
+    await expect(kw.rename('slime', 'x')).rejects.toThrow('"slime" is built in and cannot be renamed');
+    await expect(kw.rename('nope', 'x')).rejects.toThrow('no saved keyword "nope"');
+    await expect(kw.rename('kitty', 'dog')).rejects.toThrow('"dog" is already saved');
+    await expect(kw.rename('kitty', ' ')).rejects.toThrow(/keyword must be/);
+    expect(await kw.files('slime')).toMatchObject({ sprite }); // built-in files are readable
+    await kw.rename('dog', 'slime'); // hides the built-in one, like link
+    expect((await kw.list('slime')).links).toEqual([{ keyword: 'slime', description: 'brown dog' }]);
+  });
+});

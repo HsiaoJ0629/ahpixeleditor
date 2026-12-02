@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { App } from '@modelcontextprotocol/ext-apps';
 import {
   executeCmd, getCel, isDrawCmd, resolvePixels, spriteFromJson,
-  type ClientMsg, type Cmd, type Rect, type ServerMsg, type Sprite, type State, type Transaction, type TxSummary,
+  type ClientMsg, type Cmd, type LibraryEntry, type Rect, type ServerMsg, type Sprite, type State, type Transaction, type TxSummary,
 } from '@ahpixeleditor/core';
 import { revealUpTo } from './logic';
 
@@ -22,6 +22,10 @@ export class Store {
   readonly error = signal<string | null>(null);
   /** The user's selection, as the server has it; AI drawing is limited to it. */
   readonly selection = signal<Rect | null>(null);
+  /** The keyword library as the server last sent it (Library tab); null until asked for. Not the document. */
+  readonly library = signal<LibraryEntry[] | null>(null);
+  /** The files of the last library link asked for with library.get. */
+  readonly libraryItem = signal<{ keyword: string; sprite?: string; image?: string } | null>(null);
   /** Called after a transaction is fully applied locally (used to clear previews, select new layers). */
   onApplied: (tx: Transaction) => void = () => {};
   onReset: () => void = () => {};
@@ -107,6 +111,12 @@ export class Store {
         break;
       case 'selection':
         if (JSON.stringify(msg.rect) !== JSON.stringify(this.selection())) this.selection.set(msg.rect); // app-mode polls repeat it
+        break;
+      case 'library':
+        this.library.set(msg.entries);
+        break;
+      case 'library.item':
+        this.libraryItem.set({ keyword: msg.keyword, sprite: msg.sprite, image: msg.image });
         break;
       case 'lock.denied':
         this.error.set('someone else is drawing');

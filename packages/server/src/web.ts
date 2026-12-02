@@ -3,7 +3,8 @@ import { createServer, type Server } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import type { ClientMsg, ServerMsg } from '@ahpixeleditor/core';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { handleMessage } from './messages.js';
+import type { KeywordLibrary } from './keywords.js';
+import { handleLibrary, handleMessage, isLibraryMsg } from './messages.js';
 import type { Session } from './session.js';
 
 const TYPES: Record<string, string> = {
@@ -12,13 +13,13 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-export interface WebOptions { port: number; host?: string; editorDir: string }
+export interface WebOptions { port: number; host?: string; editorDir: string; keywords?: KeywordLibrary }
 
 /**
  * HTTP (built editor) + WebSocket on one port, 127.0.0.1 only.
  * Rejects with "another session is already running" if the port is taken.
  */
-export function startWeb(session: Session, { port, host = '127.0.0.1', editorDir }: WebOptions): Promise<Server> {
+export function startWeb(session: Session, { port, host = '127.0.0.1', editorDir, keywords }: WebOptions): Promise<Server> {
   const allowedOrigins = new Set([`http://localhost:${port}`, `http://127.0.0.1:${port}`]);
   const root = normalize(editorDir);
 
@@ -70,11 +71,16 @@ export function startWeb(session: Session, { port, host = '127.0.0.1', editorDir
     ws.on('close', () => { sockets.delete(ws); session.unlock(ws); });
     // Protocol errors (bad frames, oversize) would otherwise crash the process.
     ws.on('error', (e) => { console.error('ws error:', e.message); ws.terminate(); });
+    const fail = (e: unknown) => send(ws, { type: 'error', message: e instanceof Error ? e.message : String(e) });
     ws.on('message', (data) => {
       try {
-        handleMessage(session, ws, JSON.parse(String(data)) as ClientMsg, (m) => send(ws, m));
+        const msg = JSON.parse(String(data)) as ClientMsg;
+        if (isLibraryMsg(msg)) {
+          if (!keywords) throw new Error('no keyword library');
+          handleLibrary(keywords, msg).then((m) => send(ws, m)).catch(fail);
+        } else handleMessage(session, ws, msg, (m) => send(ws, m));
       } catch (e) {
-        send(ws, { type: 'error', message: e instanceof Error ? e.message : String(e) });
+        fail(e);
       }
     });
   });

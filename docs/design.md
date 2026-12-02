@@ -264,7 +264,9 @@ type ServerMsg =
   | { type: 'tx.redone'; txId: number; state: State }
   | { type: 'selection'; rect: Rect | null }                // the user's AI area changed (decision 12)
   | { type: 'lock.denied' }                                  // someone else holds the lock (only one editor should, but be safe)
-  | { type: 'error'; message: string };                      // e.g. a submit was rejected
+  | { type: 'error'; message: string }                       // e.g. a submit was rejected
+  | { type: 'library'; entries: LibraryEntry[] }             // replies to LibraryMsg (§11 "Library tab")
+  | { type: 'library.item'; keyword: string; sprite?: string; image?: string };
 
 // editor -> server
 type ClientMsg =
@@ -273,7 +275,8 @@ type ClientMsg =
   | { type: 'revert.lastAi' }
   | { type: 'lock' } | { type: 'unlock' }
   | { type: 'select'; rect: Rect | null }                   // null clears; the server clamps it to the sprite
-  | { type: 'load'; text: string };                         // a save file; the server checks it, then resets like create_sprite
+  | { type: 'load'; text: string }                          // a save file; the server checks it, then resets like create_sprite
+  | LibraryMsg;                                             // the Library tab (decision 27, §11); not the document
 ```
 
 - Messages that change the document carry a version (`tx.applied.version`, or `state.version` in
@@ -490,6 +493,23 @@ type ClientMsg =
     - *Generated full bodies are not the kit.* The full-body chibi bases made one per hairstyle are source
       material: the canonical bodies are picked from them and made bald, the rest are not shipped.
     - *Front view only* in 0.5.0; back and side views of parts are later work.
+27. **Library tab, and the library as the user's taste (0.5.0, before the kits):** users manage the keyword
+    library themselves in an editor tab instead of only through Claude. Details in §11 "Library tab".
+    - *Same library, same rules.* The tab uses the server's `KeywordLibrary` through new `library.*`
+      messages (WebSocket and `editor_sync`); the editor never touches files. Decision 24 still holds: library
+      changes are not the document, so no command, no transaction, no undo step, no lock. The server keeps one
+      `KeywordLibrary` for the MCP tools and the web server, so all writes share one queue.
+    - *Built-in links are read-only* in the tab (they carry licence notices and ship in the package); the
+      user can open one in the editor and save their own link instead. User links can be added (from the
+      current sprite or a `.json` save file, or text only), edited, renamed, given a new sprite and deleted.
+      *Any link, built-in included, can be disabled* (`library.enable`): its keyword goes in a `disabled` list in
+      the user's `keywords.json`, and `list_keywords` (so Claude) skips it until it is enabled again.
+      Images can be seen but not added from the tab: the browser cannot give the server a file path, and
+      sprites are the useful reference (decision 25). `shortcut: no image upload from the tab; add it if users ask.`
+    - *Taste reference.* The user's own links are what they chose to keep, so they show their style (sizes,
+      palettes, outlines, proportions). `list_keywords` gets `mine` (only the user's links), and the keyword
+      step of the prompts tells Claude to look at them before drawing and follow their style unless the
+      request says otherwise. No new tool.
 
 ## 7. Editor (`packages/editor`)
 
@@ -731,11 +751,36 @@ No query, or an empty one, lists everything. At most 50 results, sorted by keywo
 |------|-------------|
 | `link_keyword(keyword, description, image?, sprite?)` | `ok: saved "<keyword>" (new \| updated)`, plus `, image <absolute path of the copy>` and `, sprite <absolute path of the copy>` when it has them |
 | `unlink_keyword(keyword)` | `ok: removed "<keyword>"`, plus `; the built-in link is used again` when one exists; built-in only: error `"<keyword>" is built in and cannot be removed; link_keyword with the same keyword replaces it with your own`; unknown keyword: error `no saved keyword "<keyword>"; use list_keywords to see the saved ones` |
-| `list_keywords(query?)` | JSON `[{ keyword, description, image?, sprite?, builtin? }]` with `image` and `sprite` as absolute paths and `builtin: true` on built-in links; no match: `no saved keywords match "<query>"` (not an error); both libraries empty: `the keyword library is empty` |
+| `list_keywords(query?, mine?)` | `mine: true` lists only the user's links (their taste, decision 27). JSON `[{ keyword, description, image?, sprite?, builtin? }]` with `image` and `sprite` as absolute paths and `builtin: true` on built-in links; no match: `no saved keywords match "<query>"` (not an error); both libraries empty: `the keyword library is empty` |
 
 Validation errors are MCP errors with the reason ("image must be a .png or .jpg file", "image is
 larger than 10 MB", "image path must be absolute", "<path> is not a PNG or JPEG file", "the keyword
 library is full (500 links)"); the library is unchanged.
+
+**Library tab** (decision 27). Messages, answered only to the editor that sent them:
+
+```ts
+interface LibraryEntry { keyword: string; description: string; sprite: boolean; image: boolean; builtin?: true; disabled?: true }
+type LibraryMsg =                                            // editor -> server
+  | { type: 'library.list' }                                 // -> { type: 'library'; entries: LibraryEntry[] }, the whole union
+  | { type: 'library.get'; keyword: string }                 // -> { type: 'library.item'; keyword; sprite?: string /* save file text */; image?: string /* data: URL */ }
+  | { type: 'library.link'; keyword: string; description: string; sprite?: string /* save file text */ }
+  | { type: 'library.rename'; keyword: string; to: string }
+  | { type: 'library.unlink'; keyword: string }
+  | { type: 'library.enable'; keyword: string; enabled: boolean };  // any link, built-in included
+```
+
+- `library.link`, `library.rename`, `library.unlink` and `library.enable` answer with a fresh `library` list
+  (disabled links included, marked); a failure is an `error` message with the same reasons as the tools.
+  A malformed `disabled` field in `keywords.json` is ignored, never a reason to move the file aside. A newly
+  created link (`link` on a keyword that had none of the user's) starts enabled; rename and unlink leave a
+  built-in under the old keyword as it was. A link's sprite text gets the same checks as a
+  `sprite` path (10 MB, `deserializeSprite`) and is stored the same way.
+- `rename` keeps the link's files. Errors: unknown keyword; a built-in-only keyword ("is built in and
+  cannot be renamed"); `to` already one of the user's keywords. Renaming onto a built-in keyword hides it,
+  like linking it.
+- `library.list` has no 50-link cap (the tab shows everything); `list_keywords` keeps it.
+- Opening a link in the editor is the ordinary `load` message with the sprite text.
 
 Known limit: results give image paths, which Claude Code can open; a client that cannot read local
 files sees only the description. `shortcut: paths only, return image content from list_keywords if

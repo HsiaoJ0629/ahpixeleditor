@@ -185,6 +185,16 @@ chibi and humanoid base bodies and turnarounds, a few monsters, and 22 chibi hai
 `list_keywords` searches it together with yours; if you link the same keyword yourself, your link wins,
 and unlinking yours brings the built-in one back. Built-in links cannot be removed.
 
+**Library tab.** Manage the library yourself in the editor's **Library** tab: browse your links and the
+built-in ones, preview their sprites and images, add a link with the current sprite, a `.json` file or text
+only, edit a description, rename, give a link a new sprite, delete it, or open a sprite in the editor.
+Built-in links are read-only there. Untick a link (yours or built-in) to disable it: it stays in the
+library, but Claude and keyword search skip it until you tick it again. Library changes are not part of the sprite and have no undo step.
+
+**Your taste.** Your own links are also how Claude learns your style: before drawing it lists them
+(`list_keywords` with `mine: true`) and looks at a few of your sprites (size, palette, outline,
+proportions), and follows that style unless your request says otherwise. Keep the sprites you like there.
+
 ## MCP tools
 
 | Tool | What it does |
@@ -206,7 +216,7 @@ and unlinking yours brings the built-in one back. Built-in links cannot be remov
 | `open_editor()` | Show the editor inside the conversation (Claude Desktop and other MCP Apps clients only) |
 | `import_pixel_art(path, maxColors?, removeBackground?, pixelSize?, cleanup?, name?)` | Recreate a pixel-art PNG or JPEG as a new sprite (replaces the sprite, clears history); approximate when no grid is found |
 | `save(path)` / `load(path)` | Save the document to a `.json` file / open one (load replaces the sprite and clears history) |
-| `link_keyword(keyword, description, image?, sprite?)` / `unlink_keyword(keyword)` / `list_keywords(query?)` | Your local keyword library (not the sprite; no undo step) |
+| `link_keyword(keyword, description, image?, sprite?)` / `unlink_keyword(keyword)` / `list_keywords(query?, mine?)` | Your local keyword library (not the sprite; no undo step) |
 
 The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the
 current layer and frame. Palette index 0 is always transparent. Coordinates, frames and indices

@@ -335,13 +335,16 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
   });
 
   server.registerTool('list_keywords', {
-    description: 'List the saved and built-in keyword links (keyword, description, image path, sprite path, builtin) that match a request or keyword; no query lists them all (at most 50). Look at an image with its path when it has one; a sprite path can be opened with load. Does not change the sprite.',
-    inputSchema: { query: z.string().max(1000).optional().describe('the user\'s request or a keyword') },
-  }, async ({ query }) => {
+    description: 'List the saved and built-in keyword links (keyword, description, image path, sprite path, builtin) that match a request or keyword; no query lists them all (at most 50). mine: only the user\'s own links, which show their taste. Look at an image with its path when it has one; a sprite path can be opened with load. Does not change the sprite.',
+    inputSchema: {
+      query: z.string().max(1000).optional().describe('the user\'s request or a keyword'),
+      mine: z.boolean().optional().describe('only the user\'s own links, not the built-in ones'),
+    },
+  }, async ({ query, mine }) => {
     try {
-      const r = await keywords.list(query);
+      const r = await keywords.list(query, { mine });
       const note = r.note ? `note: ${r.note}\n` : '';
-      if (!r.total) return text(`${note}the keyword library is empty`);
+      if (!r.total) return text(`${note}${mine ? 'the user has no saved keywords yet' : 'the keyword library is empty'}`);
       if (!r.links.length) return text(`${note}no saved keywords match "${query}"`);
       const list = JSON.stringify(r.links.map((l) => ({ keyword: l.keyword, description: l.description, image: l.imagePath, sprite: l.spritePath, builtin: l.builtin })), null, 1);
       return text(`${note}${list}${r.more ? `\n(${r.more} more; use a narrower query)` : ''}`);
@@ -352,7 +355,7 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
 
   // MCP App tools exist only for clients that declare MCP Apps support (decision 16).
   if (editorDir) {
-    const enableApp = addApp(server, session, editorDir);
+    const enableApp = addApp(server, session, editorDir, keywords);
     server.server.oninitialized = () => {
       if (server.server.getClientCapabilities()?.extensions?.['io.modelcontextprotocol/ui']) enableApp();
     };

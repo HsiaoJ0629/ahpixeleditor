@@ -392,11 +392,11 @@ afterEach(async () => {
 });
 let nextPort = 17800 + Math.floor(Math.random() * 1000);
 
-async function web(session = new Session()) {
+async function web(session = new Session(), keywords?: KeywordLibrary) {
   const editorDir = await mkdtemp(join(tmpdir(), 'ahpe-editor-'));
   await writeFile(join(editorDir, 'index.html'), '<h1>editor</h1>');
   const port = nextPort++;
-  servers.push(await startWeb(session, { port, editorDir }));
+  servers.push(await startWeb(session, { port, editorDir, keywords }));
   return { session, port };
 }
 
@@ -683,6 +683,14 @@ describe('MCP App', () => {
     expect(session.history.entries()).toHaveLength(0); // the final undo worked
     expect(bad.map((x) => x.type)).toContain('tx.undone');
   });
+
+  test('editor_sync runs Library tab messages too', async () => {
+    const { session, sync } = await appClient(true);
+    const r = await sync(0, [{ type: 'library.link', keyword: 'cat', description: 'grey cat' }, { type: 'library.rename', keyword: 'nope', to: 'x' }]);
+    expect(r[0]).toEqual({ type: 'library', entries: [{ keyword: 'cat', description: 'grey cat', sprite: false, image: false }] });
+    expect(r[1]).toEqual({ type: 'error', message: 'no saved keyword "nope"' });
+    expect(session.history.entries()).toHaveLength(0);
+  });
 });
 
 describe('keyword library', () => {
@@ -812,6 +820,47 @@ describe('keyword library', () => {
     const bad = await call('link_keyword', { keyword: 'x', description: 'd', sprite: 'rel.json' });
     expect(bad.isError).toBe(true);
     expect(bad.text).toMatch(/sprite path must be absolute/);
+  });
+
+  test('Library tab over the WebSocket: link, list, get, rename, unlink; never the document', async () => {
+    const session = new Session(), kw = new KeywordLibrary(await mkdtemp(join(tmpdir(), 'ahpe-kw-')));
+    const { port } = await web(session, kw);
+    const c = client(port);
+    await c.open;
+    await c.next(); // snapshot
+    const text = serializeSprite(new Session().sprite);
+    c.send({ type: 'library.link', keyword: 'Cat', description: 'grey cat', sprite: text });
+    expect(await c.next()).toEqual({ type: 'library', entries: [{ keyword: 'cat', description: 'grey cat', sprite: true, image: false }] });
+    c.send({ type: 'library.get', keyword: 'cat' });
+    expect(await c.next()).toEqual({ type: 'library.item', keyword: 'cat', sprite: text });
+    c.send({ type: 'library.rename', keyword: 'cat', to: 'kitty' });
+    expect(await c.next()).toMatchObject({ type: 'library', entries: [{ keyword: 'kitty' }] });
+    c.send({ type: 'library.link', keyword: 'kitty', description: 'black cat' }); // edit keeps the sprite
+    expect(await c.next()).toMatchObject({ type: 'library', entries: [{ keyword: 'kitty', description: 'black cat', sprite: true }] });
+    c.send({ type: 'library.link', keyword: 'x', description: 'd', sprite: '{}' });
+    expect(await c.next()).toMatchObject({ type: 'error', message: /^sprite: / });
+    c.send({ type: 'library.enable', keyword: 'kitty', enabled: false });
+    expect(await c.next()).toMatchObject({ type: 'library', entries: [{ keyword: 'kitty', disabled: true }] });
+    c.send({ type: 'library.enable', keyword: 'kitty', enabled: 'no' });
+    expect(await c.next()).toEqual({ type: 'error', message: 'library.enable needs enabled' });
+    c.send({ type: 'library.unlink', keyword: 'kitty' });
+    expect(await c.next()).toEqual({ type: 'library', entries: [] });
+    c.send({ type: 'library.unlink', keyword: 'kitty' });
+    expect(await c.next()).toEqual({ type: 'error', message: 'no saved keyword "kitty"' });
+    expect(session.history.entries()).toHaveLength(0);
+    expect(session.version).toBe(0);
+  });
+
+  test('list_keywords mine lists only the user\'s links; the prompts point Claude at them', async () => {
+    const built = await mkdtemp(join(tmpdir(), 'ahpe-kw-'));
+    await writeFile(join(built, 'keywords.json'), JSON.stringify({ format: 'ahpixeleditor-keywords', version: 1, links: [{ keyword: 'slime', description: 'built-in blob' }] }));
+    const { call, client } = await connect(new Session(), new KeywordLibrary(await mkdtemp(join(tmpdir(), 'ahpe-kw-')), built));
+    expect((await call('list_keywords', { mine: true })).text).toBe('the user has no saved keywords yet');
+    await call('link_keyword', { keyword: 'cat', description: 'grey cat' });
+    expect(JSON.parse((await call('list_keywords', { mine: true })).text)).toEqual([{ keyword: 'cat', description: 'grey cat' }]);
+    expect(JSON.parse((await call('list_keywords')).text)).toHaveLength(2);
+    const t = ((await client.getPrompt({ name: 'pixel_art_from_idea', arguments: { idea: 'castle' } })).messages[0].content as { text: string }).text;
+    expect(t).toContain('list_keywords with mine true');
   });
 
   test('both keyword prompts use the library; reference pairs are offered for saving', async () => {

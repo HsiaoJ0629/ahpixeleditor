@@ -1,5 +1,5 @@
-import { Component, computed, effect, ElementRef, HostListener, signal, viewChild } from '@angular/core';
-import { getCel, ANCHORS, detectGrid, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
+import { Component, computed, effect, ElementRef, HostListener, signal, untracked, viewChild } from '@angular/core';
+import { getCel, ANCHORS, deserializeSprite, detectGrid, normalizeKeyword, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
 import { frameAt, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 
@@ -88,6 +88,25 @@ export class App {
         ctx.fillStyle = p >= 0 ? art.colors[p] : (x + y) % 2 ? '#cfcfcf' : '#f4f4f4';
         ctx.fillRect(x * k, y * k, k, k);
       }
+    });
+    effect(() => {
+      const w = this.libWait;
+      if (w && this.store.library()?.some((e) => e.keyword === w.keyword && !e.builtin)) { this.libWait = null; untracked(w.done); }
+    });
+    effect(() => {
+      // Library tab preview: frame 0 of the selected link's sprite, scaled up on a checkerboard.
+      const s = this.libSprite(), el = this.libCanvas()?.nativeElement;
+      if (!s || typeof s === 'string' || !el) return;
+      const k = Math.max(1, Math.floor(256 / Math.max(s.width, s.height)));
+      el.width = s.width * k; el.height = s.height * k;
+      const ctx = el.getContext('2d')!, off = new OffscreenCanvas(s.width, s.height);
+      for (let y = 0; y < s.height; y++) for (let x = 0; x < s.width; x++) {
+        ctx.fillStyle = (x + y) % 2 ? '#cfcfcf' : '#f4f4f4';
+        ctx.fillRect(x * k, y * k, k, k);
+      }
+      off.getContext('2d')!.putImageData(new ImageData(render(s, 0) as Uint8ClampedArray<ArrayBuffer>, s.width, s.height), 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(off, 0, 0, el.width, el.height);
     });
     effect(() => {
       // Keep the colour index inside the palette.
@@ -418,6 +437,97 @@ export class App {
 
   clearSelection(): void { this.store.send({ type: 'select', rect: null }); }
 
+  // ---- Library tab (decision 27): the keyword library on the server's disk; never the document, no undo step
+  readonly tab = signal<'editor' | 'library'>('editor');
+  readonly libFilter = signal('');
+  readonly libSel = signal<string | null>(null);
+  readonly libSource = signal<'current' | 'file' | 'none'>('current');
+  readonly libFile = signal<{ name: string; text: string } | null>(null);
+  private readonly libCanvas = viewChild<ElementRef<HTMLCanvasElement>>('libPreview');
+  private readonly libEntries = computed(() => {
+    const q = this.libFilter().trim().toLowerCase();
+    return (this.store.library() ?? []).filter((e) => !q || e.keyword.includes(q) || e.description.toLowerCase().includes(q));
+  });
+  readonly libMine = computed(() => this.libEntries().filter((e) => !e.builtin));
+  readonly libBuiltin = computed(() => this.libEntries().filter((e) => e.builtin));
+  readonly libEntry = computed(() => this.store.library()?.find((e) => e.keyword === this.libSel()));
+  readonly libItem = computed(() => { const i = this.store.libraryItem(); return i && i.keyword === this.libSel() ? i : null; });
+  /** The selected link's sprite, or the reason it cannot be shown. */
+  readonly libSprite = computed(() => {
+    const text = this.libItem()?.sprite;
+    if (!text) return null;
+    try { return deserializeSprite(text); } catch (e) { return (e as Error).message; }
+  });
+
+  openTab(tab: 'editor' | 'library'): void {
+    this.tab.set(tab);
+    if (tab === 'library') this.store.send({ type: 'library.list' }); // Claude may have changed it since
+  }
+
+  selectLib(keyword: string): void {
+    this.libSel.set(keyword);
+    this.store.send({ type: 'library.get', keyword });
+  }
+
+  async chooseLibFile(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) this.libFile.set({ name: file.name, text: await file.text() }); // the server checks it
+  }
+
+  addLib(kwIn: HTMLInputElement, descIn: HTMLTextAreaElement): void {
+    const keyword = normalizeKeyword(kwIn.value), description = descIn.value, src = this.libSource(), s = this.store.sprite;
+    const sprite = src === 'current' ? (s ? serializeSprite(s) : undefined) : src === 'file' ? this.libFile()?.text : undefined;
+    if (src !== 'none' && !sprite) { this.store.error.set(src === 'file' ? 'choose a .json file first' : 'no sprite to save'); return; }
+    if (!keyword || !description.trim()) { this.store.error.set('a link needs a keyword and a description'); return; }
+    if (this.store.library()?.some((e) => e.keyword === keyword && !e.builtin) && !confirm(`"${keyword}" is already in your library. Replace it?`)) return;
+    this.store.error.set(null);
+    this.store.send({ type: 'library.link', keyword, description, sprite }); // the server checks keyword, description and sprite
+    // On a refusal the server's error is shown and the form is kept.
+    this.libWait = { keyword, done: () => { this.libFile.set(null); kwIn.value = descIn.value = ''; this.selectLib(keyword); } };
+  }
+
+  saveLib(keyword: string, newKeyword: string, description: string): void {
+    this.store.error.set(null);
+    const to = normalizeKeyword(newKeyword);
+    this.store.send({ type: 'library.link', keyword, description }); // keeps the sprite and image
+    if (to && to !== keyword) {
+      this.store.send({ type: 'library.rename', keyword, to });
+      this.libWait = { keyword: to, done: () => this.libSel.set(to) };
+    }
+  }
+
+  /** Runs once a library reply lists the keyword just added or renamed. */
+  private libWait: { keyword: string; done: () => void } | null = null;
+
+  replaceLibSprite(keyword: string, description: string): void {
+    const s = this.store.sprite;
+    if (!s || !confirm(`Replace the sprite of "${keyword}" with the current sprite?`)) return;
+    this.store.send({ type: 'library.link', keyword, description, sprite: serializeSprite(s) });
+    this.store.send({ type: 'library.get', keyword });
+  }
+
+  deleteLib(keyword: string): void {
+    if (!confirm(`Delete "${keyword}" and its files from your library?`)) return;
+    this.store.send({ type: 'library.unlink', keyword });
+    if (this.libSel() === keyword) this.libSel.set(null);
+  }
+
+  /** Off: the link stays in the library but Claude and search skip it. */
+  enableLib(keyword: string, enabled: boolean): void {
+    this.store.send({ type: 'library.enable', keyword, enabled });
+    this.store.send({ type: 'library.list' }); // if the server refuses, this puts the ticked-by-the-browser checkbox back
+  }
+
+  openLibSprite(): void {
+    const text = this.libItem()?.sprite;
+    if (!text) return;
+    if (this.store.history().length && !confirm('Opening replaces the sprite and clears the undo history. Continue?')) return;
+    this.store.error.set(null);
+    this.store.send({ type: 'load', text });
+    this.tab.set('editor');
+  }
+
   panDown(e: PointerEvent, stage: HTMLElement): void {
     if (e.button !== 1 && !(e.button === 0 && this.spaceHeld())) return;
     e.preventDefault(); // middle button would otherwise start the browser's autoscroll
@@ -439,7 +549,7 @@ export class App {
 
   @HostListener('window:keydown', ['$event'])
   key(e: KeyboardEvent): void {
-    if ((e.target as Element).closest('input') || e.altKey) return;
+    if (this.tab() === 'library' || (e.target as Element).closest('input, textarea') || e.altKey) return;
     if (e.key === ' ') {
       if ((e.target as Element).closest('button, select, textarea, [contenteditable]')) return; // keep Space for the focused control
       e.preventDefault(); // no page scroll

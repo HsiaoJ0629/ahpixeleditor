@@ -1,5 +1,9 @@
 <header>
   <strong>ahpixeleditor</strong>
+  <div class="tabs" role="tablist" aria-label="View">
+    <button role="tab" [class.active]="tab() === 'editor'" [attr.aria-selected]="tab() === 'editor'" (click)="openTab('editor')">Editor</button>
+    <button role="tab" [class.active]="tab() === 'library'" [attr.aria-selected]="tab() === 'library'" (click)="openTab('library')">Library</button>
+  </div>
   <span class="dim">{{ size() }}</span>
   <span class="status" aria-live="polite" [class.on]="store.connected()">{{ store.connected() ? 'connected' : 'reconnecting…' }}</span>
   <span class="spacer"></span>
@@ -22,7 +26,90 @@
   <div class="error" role="alert">{{ err }} <button (click)="store.error.set(null)" aria-label="Dismiss">×</button></div>
 }
 
-<main>
+@if (tab() === 'library') {
+<section class="library" role="tabpanel" aria-label="Library">
+  <div class="lib-list">
+    <p class="dim">Your keyword links: a word and what it looks like, often with a sprite. Claude looks them up when you
+      use the word, and reads your own links to learn your style before drawing. Built-in links are read-only.</p>
+    <input type="search" placeholder="Filter" aria-label="Filter the library" [value]="libFilter()" (input)="libFilter.set($any($event.target).value)">
+
+    <h2>Add to your library</h2>
+    <input #addKw placeholder="Keyword, e.g. bali outfit (resort)" maxlength="80" aria-label="New keyword">
+    <textarea #addDesc rows="3" maxlength="1000" placeholder="What it looks like" aria-label="New description"></textarea>
+    <div class="row">
+      <select (change)="libSource.set($any($event.target).value)" aria-label="Sprite for the new link">
+        <option value="current" [selected]="libSource() === 'current'">With the current sprite</option>
+        <option value="file" [selected]="libSource() === 'file'">With a sprite file…</option>
+        <option value="none" [selected]="libSource() === 'none'">Text only</option>
+      </select>
+      @if (libSource() === 'file') {
+        <button class="small" (click)="libFileIn.click()">Choose…</button>
+        <span class="dim ellipsis">{{ libFile()?.name ?? 'no file' }}</span>
+      }
+      <input #libFileIn type="file" accept=".json,application/json" hidden (change)="chooseLibFile(libFileIn)">
+    </div>
+    <div class="row end">
+      <button (click)="addLib(addKw, addDesc)">Add</button>
+    </div>
+
+    <h2>Yours ({{ libMine().length }}) <button class="small" (click)="openTab('library')" title="Reload from the server">Refresh</button></h2>
+    <ul class="list">
+      @for (e of libMine(); track e.keyword) {
+        <li [class.active]="libSel() === e.keyword" [class.off]="e.disabled">
+          <input type="checkbox" [checked]="!e.disabled" (change)="enableLib(e.keyword, $any($event.target).checked)" [attr.aria-label]="'Use ' + e.keyword" title="Active: Claude can use it. Untick to disable.">
+          <button class="layer-name" (click)="selectLib(e.keyword)" [attr.aria-pressed]="libSel() === e.keyword">{{ e.keyword }}</button>
+          @if (e.sprite) { <span class="tag">sprite</span> } @if (e.image) { <span class="tag">image</span> }
+          <button class="small" (click)="deleteLib(e.keyword)" [attr.aria-label]="'Delete ' + e.keyword" title="Delete">×</button></li>
+      } @empty { <li class="dim">{{ store.library() ? 'Nothing saved yet' : 'Loading…' }}</li> }
+    </ul>
+    <h2>Built-in ({{ libBuiltin().length }})</h2>
+    <ul class="list">
+      @for (e of libBuiltin(); track e.keyword) {
+        <li [class.active]="libSel() === e.keyword" [class.off]="e.disabled">
+          <input type="checkbox" [checked]="!e.disabled" (change)="enableLib(e.keyword, $any($event.target).checked)" [attr.aria-label]="'Use ' + e.keyword" title="Active: Claude can use it. Untick to disable.">
+          <button class="layer-name" (click)="selectLib(e.keyword)" [attr.aria-pressed]="libSel() === e.keyword">{{ e.keyword }}</button>
+          @if (e.sprite) { <span class="tag">sprite</span> }</li>
+      }
+    </ul>
+  </div>
+
+  <div class="lib-detail">
+    @if (libEntry(); as e) {
+      @if (e.builtin) {
+        <h2>{{ e.keyword }} <span class="tag">built-in, read-only</span> @if (e.disabled) { <span class="tag">disabled</span> }</h2>
+        <p class="pre">{{ e.description }}</p>
+        <div class="row"><button (click)="enableLib(e.keyword, !!e.disabled)">{{ e.disabled ? 'Enable' : 'Disable' }}</button></div>
+      } @else {
+        @if (e.disabled) { <p class="dim">Disabled: Claude and search skip this link.</p> }
+        <label class="col">Keyword <input #editKw [value]="e.keyword" maxlength="80"></label>
+        <label class="col">Description <textarea #editDesc rows="5" maxlength="1000" [value]="e.description"></textarea></label>
+        <div class="row">
+          <button (click)="saveLib(e.keyword, editKw.value, editDesc.value)">Save</button>
+          <button (click)="replaceLibSprite(e.keyword, editDesc.value)" [disabled]="!size()" title="Use the sprite in the editor as this link's sprite">Use current sprite</button>
+          <button (click)="enableLib(e.keyword, !!e.disabled)">{{ e.disabled ? 'Enable' : 'Disable' }}</button>
+          <button (click)="deleteLib(e.keyword)">Delete</button>
+        </div>
+      }
+      <div class="preview">
+        @if (libSprite(); as s) {
+          @if (typeof s === 'string') { <p class="error-text">{{ s }}</p> }
+          @else { <canvas #libPreview [attr.aria-label]="'Sprite of ' + e.keyword"></canvas>
+            <p class="dim">{{ s.width }}×{{ s.height }}, {{ s.layers.length }} layer(s), {{ s.frames.length }} frame(s)</p> }
+        } @else if (e.sprite && !libItem()) { <p class="dim">Loading…</p> }
+        @if (libItem()?.image; as img) { <img [src]="img" [alt]="'Reference image of ' + e.keyword"> }
+        @if (!e.sprite && !e.image) { <p class="dim">Text only</p> }
+      </div>
+      @if (libItem()?.sprite) {
+        <div class="row"><button (click)="openLibSprite()" title="Replaces the sprite and clears undo">Open in editor</button></div>
+      }
+    } @else {
+      <p class="dim">Choose a link to see it.</p>
+    }
+  </div>
+</section>
+}
+
+<main [hidden]="tab() === 'library'">
   <nav class="tools" aria-label="Tools">
     @for (t of tools; track t.id) {
       <button [class.active]="tool() === t.id" [attr.aria-pressed]="tool() === t.id" (click)="tool.set(t.id)" [title]="t.label + ' (' + t.key + ')'">{{ t.label }}</button>

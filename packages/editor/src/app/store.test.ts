@@ -128,3 +128,13 @@ test('app mode polls editor_sync, sends queued messages once, skips the lock, an
   await vi.advanceTimersByTimeAsync(300);
   expect(callTool).toHaveBeenLastCalledWith({ name: 'editor_sync', arguments: { since: -1, msgs: [] } });
 });
+
+test('library replies fill the library signals and leave the sprite alone', () => {
+  const { store, ws } = setup();
+  const before = store.tick();
+  ws.recv({ type: 'library', entries: [{ keyword: 'cat', description: 'grey', sprite: true, image: false }] });
+  ws.recv({ type: 'library.item', keyword: 'cat', sprite: '{}' });
+  expect(store.library()).toEqual([{ keyword: 'cat', description: 'grey', sprite: true, image: false }]);
+  expect(store.libraryItem()).toEqual({ keyword: 'cat', sprite: '{}', image: undefined });
+  expect(store.tick()).toBe(before);
+});
