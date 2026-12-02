@@ -203,6 +203,53 @@ describe('MCP tools', () => {
     expect((await call('add_layer', { name: 'after huge id' })).isError).toBe(false);
   });
 
+  test('paste_sprite: one undo step, AI-area clip, errors change nothing, topmost new layer current', async () => {
+    const { session, call } = await connect();
+    const dir = await mkdtemp(join(tmpdir(), 'ahpe-paste-'));
+    const part = join(dir, 'glasses.json');
+    await call('create_sprite', { width: 3, height: 1 });
+    await call('rect', { x: 0, y: 0, w: 3, h: 1, index: 2, filled: true });
+    await call('rename_layer', { layer: 'L1', name: 'front' });
+    await call('save', { path: part });
+
+    await call('create_sprite', { width: 4, height: 4 });
+    expect((await call('paste_sprite', { path: part, x: 1, y: 1 })).text).toMatch(/pasted 1 layer\(s\) "front" at 1,1 \(3 pixels changed/);
+    expect(session.history.entries()).toHaveLength(1);
+    expect(session.currentLayer().name).toBe('front');
+    expect(row(session, 1)).toBe('0222');
+    await call('undo');
+    expect(session.sprite.layers).toHaveLength(1);
+
+    session.setSelection({ x: 0, y: 0, w: 2, h: 4 });
+    const palette = [...session.sprite.palette.colors];
+    expect((await call('paste_sprite', { path: part, x: 0, y: 2 })).text).toMatch(/2 pixels changed, limited/);
+    expect(session.sprite.palette.colors).toEqual(palette);
+    const n = session.history.entries().length;
+    session.setSelection({ x: 3, y: 0, w: 1, h: 1 }); // the paste lands nowhere inside it
+    expect((await call('paste_sprite', { path: part, x: 0, y: 3 })).text).toMatch(/nothing to paste.*selection/);
+    expect(session.history.entries()).toHaveLength(n);
+    session.setSelection(null);
+
+    // layer, below (by name) and frame through the tool
+    await call('add_layer', { name: 'hat' });
+    await call('add_frame', {});
+    expect((await call('paste_sprite', { path: part, layer: 'front', below: 'hat', frame: 1 })).isError).toBe(false);
+    const names = session.sprite.layers.map((l) => l.name);
+    expect(names.slice(-2)).toEqual(['front', 'hat']);
+    expect(row(session, 0, session.currentLayer().id, 1)).toBe('2220');
+    expect((await call('paste_sprite', { path: part, below: 'nope' })).text).toMatch(/^no layer with id or name "nope"/);
+
+    await writeFile(join(dir, 'bad.json'), '{"format":"nope"}');
+    await call('create_sprite', { width: 2, height: 2, palette: ['#000000', '#ffffff'] });
+    const small = JSON.stringify(session.state().sprite);
+    for (const path of ['glasses.json', join(dir, 'missing.json'), join(dir, 'bad.json'), part]) {
+      expect((await call('paste_sprite', { path })).isError, path).toBe(true); // relative, missing, not a sprite, palette mismatch
+    }
+    expect((await call('paste_sprite', { path: part })).text).toMatch(/uses colour 2 but this sprite has 2 colours/);
+    expect(JSON.stringify(session.state().sprite)).toBe(small);
+    expect(session.history.entries()).toHaveLength(0);
+  });
+
   test('set_frame_duration and export_sprite_sheet', async () => {
     const { session, call } = await connect();
     await call('create_sprite', { width: 4, height: 3 });

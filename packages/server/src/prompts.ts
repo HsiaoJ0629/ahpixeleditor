@@ -42,6 +42,7 @@ to a concrete picture: what it looks like (garments and cuts, materials, colours
 - A link with a sprite path is exact pixel data, better than a picture. Save your work first (load replaces the
   sprite and clears undo), then load the sprite and read it with get_pixels and get_sprite_info: copy its shapes,
   measure its proportions, or recolour it by remapping palette indexes.
+- A "(kit)" link explains how to assemble a character from a base and parts; put parts on with paste_sprite.
 - When the user answers, or approves a result, offer once to save it with link_keyword: a short keyword (the
   reading in brackets when the word has several, e.g. "bali outfit (resort)"), the concrete description, the
   image path if they gave one, and for an approved result a sprite link (save it, then pass that .json path as

@@ -216,6 +216,7 @@ proportions), and follows that style unless your request says otherwise. Keep th
 | `open_editor()` | Show the editor inside the conversation (Claude Desktop and other MCP Apps clients only) |
 | `import_pixel_art(path, maxColors?, removeBackground?, pixelSize?, cleanup?, name?)` | Recreate a pixel-art PNG or JPEG as a new sprite (replaces the sprite, clears history); approximate when no grid is found |
 | `save(path)` / `load(path)` | Save the document to a `.json` file / open one (load replaces the sprite and clears history) |
+| `paste_sprite(path, x?, y?, layer?, below?, frame?)` | Paste a saved sprite (e.g. a hair or glasses part) into new layers, one undo step; colour indexes are kept, so both need the same palette |
 | `link_keyword(keyword, description, image?, sprite?)` / `unlink_keyword(keyword)` / `list_keywords(query?, mine?)` | Your local keyword library (not the sprite; no undo step) |
 
 The drawing tools also take optional `layer` (id or name) and `frame`; by default they draw on the

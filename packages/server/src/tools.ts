@@ -1,8 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { ANCHORS, deserializeSprite, getCel, pixelArtFromImage, spriteFromPixelArt, isDrawCmd, resizeCmd, serializeSprite, toAseprite, type Cmd, type Entry } from '@ahpixeleditor/core';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { ANCHORS, deserializeSprite, getCel, pasteCmds, pixelArtFromImage, spriteFromPixelArt, isDrawCmd, resizeCmd, serializeSprite, toAseprite, type Cmd, type Entry } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { basename, extname } from 'node:path';
+import { basename, extname, isAbsolute } from 'node:path';
 import { addApp } from './app.js';
 import { readImage } from './image.js';
 import { builtinKeywordsDir, defaultKeywordsDir, KeywordLibrary, normalizeKeyword } from './keywords.js';
@@ -302,6 +302,47 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
     session.replace(sprite);
     const s = session.sprite;
     return text(`ok: loaded ${path} (${s.width}x${s.height}, ${s.layers.length} layers, ${s.frames.length} frames)`);
+  });
+
+  server.registerTool('paste_sprite', {
+    description: 'Paste a sprite saved with save (usually a kit part from list_keywords) into new layers of the current sprite, one undo step. '
+      + 'Colour indexes are kept, so both sprites need the same palette. Index 0 is skipped; pixels off the canvas or outside the user\'s selection are skipped. '
+      + 'Each pasted layer becomes a new layer with its name; the topmost becomes current.',
+    inputSchema: {
+      path: jsonPath.describe('absolute path to a .json file written by save, at most 10 MB'),
+      x: coord.optional().describe('where the pasted top-left lands; default 0'),
+      y: coord.optional().describe('default 0'),
+      layer: z.string().optional().describe('paste only the source layer with this name (e.g. "back" or "front")'),
+      below: z.string().optional().describe('target layer id or name: put the new layers just under it; default on top'),
+      frame: int.min(0).optional().describe('target frame; default the current frame'),
+    },
+  }, async ({ path, x = 0, y = 0, layer, below, frame }) => {
+    if (!isAbsolute(path)) return { ...text('path must be absolute'), isError: true };
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile()) return { ...text(`${path} is not a file`), isError: true };
+    if (info.size > 10 * 1024 * 1024) return { ...text(`${path} is larger than 10 MB`), isError: true };
+    let source;
+    try { source = deserializeSprite(await readFile(path, 'utf8')); } catch (e) { return { ...text(`${path}: ${(e as Error).message}`), isError: true }; }
+    const build = (newLayerId = () => session.newLayerId()) => {
+      const belowId = below === undefined ? undefined : session.findLayer(below).id;
+      try {
+        return pasteCmds(session.sprite, source, { x, y, frame: frame ?? session.currentFrame(), layer, below: belowId, clip: session.selection ?? undefined, newLayerId });
+      } catch (e) {
+        const m = (e as Error).message; // only errors about the file name it
+        throw new Error(m.startsWith('uses colour') ? `${path} ${m}` : /^(the pasted sprite|nothing to paste)/.test(m) ? `${path}: ${m}` : m);
+      }
+    };
+    let cmds: Cmd[];
+    // checked before waiting, so an error changes nothing; throwaway ids so no real ones are used up
+    try { cmds = build(() => 'check'); } catch (e) { return { ...text((e as Error).message), isError: true }; }
+    const names = (cs: Cmd[]) => cs.flatMap((c) => (c.type === 'addLayer' ? [c.name] : []));
+    let added: Cmd[] = cmds;
+    try {
+      return await change(`pasted ${names(cmds).length} layer(s) "${names(cmds).join('", "')}" at ${x},${y}`, () => (added = build()), () => {
+        const top = added.filter((c) => c.type === 'addLayer').at(-1);
+        if (top?.type === 'addLayer') session.selectLayer(top.id);
+      });
+    } catch (e) { return { ...text((e as Error).message), isError: true }; }
   });
 
   // The keyword library is the user's own settings on disk, not the sprite: no lock, no session, no undo step (decision 24).

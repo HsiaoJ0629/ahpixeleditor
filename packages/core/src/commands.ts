@@ -15,7 +15,7 @@ export type Cmd =
   | { type: 'fill'; layerId: string; frame: number; x: number; y: number; index: number }
   | { type: 'setPaletteColor'; index: number; color: Hex }
   | { type: 'setPalette'; colors: Hex[] }
-  | { type: 'addLayer'; id: string; name: string }
+  | { type: 'addLayer'; id: string; name: string; index?: number } // index: 0 = bottom; default on top
   | { type: 'removeLayer'; layerId: string }
   | { type: 'addFrame'; duration: number; copy: boolean }
   | { type: 'setFrameDuration'; frame: number; duration: number }
@@ -188,7 +188,8 @@ export function executeCmd(sprite: Sprite, cmd: Cmd): UndoData {
       if (typeof cmd.id !== 'string' || !cmd.id) throw new Error('addLayer needs an id');
       if (sprite.layers.some((l) => l.id === cmd.id)) throw new Error(`layer id ${cmd.id} already exists`);
       if (typeof cmd.name !== 'string') throw new Error('addLayer needs a name');
-      sprite.layers.push({ id: cmd.id, name: cmd.name, visible: true, locked: false });
+      const at = cmd.index === undefined ? sprite.layers.length : checkInt(cmd.index, 'layer index', 0, sprite.layers.length);
+      sprite.layers.splice(at, 0, { id: cmd.id, name: cmd.name, visible: true, locked: false });
       sprite.frames.forEach((_, frame) => {
         sprite.cels.push({ layerId: cmd.id, frame, image: createImage(sprite.width, sprite.height) });
       });

@@ -195,11 +195,13 @@ describe('sprites and the built-in library', () => {
   });
 
   test('the shipped library is valid: sprites only, every sprite loads, none unreferenced', async () => {
-    const { links } = await new KeywordLibrary(await tmp(), builtinKeywordsDir).list();
+    const { links } = await new KeywordLibrary(await tmp(), builtinKeywordsDir).list(undefined, { max: Infinity });
     for (const l of links) {
       expect(l.imagePath, l.keyword).toBeUndefined();
+      if (/\((kit|ramps)\)$/.test(l.keyword)) continue; // text-only links
       expect(l.spritePath, l.keyword).toBeDefined();
       const s = deserializeSprite(await readFile(l.spritePath!, 'utf8'));
+      if (/\b(Anchors|Pin):/.test(l.description)) continue; // kit sprites: own rules below
       // usable as a base: fits the editor, one layer and frame, a transparent background
       expect(Math.max(s.width, s.height), l.keyword).toBeLessThanOrEqual(256);
       expect([s.layers.length, s.frames.length], l.keyword).toEqual([1, 1]);
@@ -215,6 +217,51 @@ describe('sprites and the built-in library', () => {
     const dir = join(builtinKeywordsDir, 'sprites');
     const used = new Set(links.map((l) => l.spritePath));
     for (const f of existsSync(dir) ? readdirSync(dir) : []) expect(used.has(join(dir, f)), f).toBe(true);
+  });
+
+  test('the shipped library keeps the size budget and the kit rules (design.md §12)', async () => {
+    // size: everything under library/ at most 1 MiB, each sprite at most 32 KB
+    let total = 0;
+    for (const e of readdirSync(builtinKeywordsDir, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile()) continue;
+      const size = (await readFile(join(e.parentPath, e.name))).length;
+      total += size;
+      if (e.parentPath.endsWith('sprites')) expect(size, e.name).toBeLessThanOrEqual(32 * 1024);
+    }
+    expect(total).toBeLessThanOrEqual(1024 * 1024);
+
+    const { links } = await new KeywordLibrary(await tmp(), builtinKeywordsDir).list(undefined, { max: Infinity });
+    const point = (s: string) => s.split(',').map(Number) as [number, number];
+    const kits = await Promise.all(links.filter((l) => l.spritePath && /\b(Anchors|Pin):/.test(l.description)).map(async (l) => {
+      const s = deserializeSprite(await readFile(l.spritePath!, 'utf8'));
+      const anchors = Object.fromEntries([...(l.description.match(/Anchors:([^.]*)\./)?.[1] ?? '').matchAll(/([\w-]+) (-?\d+,-?\d+)/g)].map((m) => [m[1], point(m[2])]));
+      const pin = l.description.match(/Pin: ([\w-]+) (-?\d+,-?\d+)\./);
+      return { l, s, family: l.keyword.split(' ')[0], base: l.keyword.endsWith('(base)'), anchors, pin: pin && { anchor: pin[1], at: point(pin[2]) } };
+    }));
+    for (const k of kits) {
+      expect(k.s.palette.colors, k.l.keyword).toEqual(kits[0].s.palette.colors); // one library palette
+      expect(k.s.palette.colors, k.l.keyword).toHaveLength(32);
+      expect(k.s.layers.length, k.l.keyword).toBeLessThanOrEqual(2);
+      if (k.s.layers.length === 2) expect(k.s.layers.map((x) => x.name), k.l.keyword).toEqual(['back', 'front']);
+      expect(k.l.description, k.l.keyword).toMatch(new RegExp(`\\b${k.s.width}x${k.s.height} px`));
+    }
+    for (const family of new Set(kits.map((k) => k.family))) {
+      const bases = kits.filter((k) => k.family === family && k.base);
+      expect(links.filter((l) => l.keyword.split(' ')[0] === family).length, family).toBeLessThanOrEqual(50);
+      for (const b of bases) {
+        expect([b.s.width, b.s.height, b.anchors.head], b.l.keyword).toEqual([bases[0].s.width, bases[0].s.height, bases[0].anchors.head]);
+      }
+      for (const p of kits.filter((k) => k.family === family && !k.base)) {
+        expect(p.l.description.length, p.l.keyword).toBeLessThanOrEqual(300);
+        expect(p.pin, `${p.l.keyword} needs "Pin: <anchor> X,Y."`).toBeTruthy();
+        for (const b of bases) {
+          const a = b.anchors[p.pin!.anchor];
+          expect(a, `${p.l.keyword}: ${b.l.keyword} has no ${p.pin!.anchor} anchor`).toBeDefined();
+          const x = a[0] - p.pin!.at[0], y = a[1] - p.pin!.at[1];
+          expect(x < b.s.width && y < b.s.height && x + p.s.width > 0 && y + p.s.height > 0, `${p.l.keyword} on ${b.l.keyword}`).toBe(true);
+        }
+      }
+    }
   });
 
   test('typical requests find the right shipped sprite', async () => {
