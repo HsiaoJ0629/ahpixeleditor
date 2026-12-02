@@ -18,6 +18,11 @@
       "sprite": "c853cbf1-6122-42e7-ba7f-236542e16a28.json"
     },
     {
+      "keyword": "bob (normal hair)",
+      "description": "Normal kit part, 22x21 px: Bob cut to the jaw with side-swept bangs, two layers: paste \"back\" below the body, \"front\" on top. Pin: head 11,3.",
+      "sprite": "9ef0e2ce-9ea6-46bf-adac-0e94b1111fbd.json"
+    },
+    {
       "keyword": "bowl cut (chibi boy hairstyle)",
       "description": "Hairstyle reference for chibi boys: bowl cut (mushroom haircut) with straight bangs. 41x110 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "777b8acb-3ef6-4224-b366-f8661d65383e.json"
@@ -26,6 +31,11 @@
       "keyword": "buzz cut (chibi boy hairstyle)",
       "description": "Hairstyle reference for chibi boys: very short buzz cut. 44x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "c2b0a2a1-43e8-4ccb-98bb-dc89b046c8ef.json"
+    },
+    {
+      "keyword": "cat (normal ears)",
+      "description": "Normal kit part, 16x11 px: Cat (or fox, wolf) ears on top of the head in the hair colours, pink inside. Paste after the hair. Pin: head 7,6.",
+      "sprite": "3cb8f703-6e58-4f3c-a9b8-6351d975cdb7.json"
     },
     {
       "keyword": "chibi (kit)",
@@ -192,9 +202,24 @@
       "sprite": "37195a3e-0b19-4388-b7fa-36b30b2bb35b.json"
     },
     {
+      "keyword": "demon (normal horns)",
+      "description": "Normal kit part, 20x15 px: Two curved demon horns on top of the head, accent colours (purple by default). Pin: head 9,10.",
+      "sprite": "121dc26b-3cb2-41a7-8b23-d8e24f21ab2c.json"
+    },
+    {
       "keyword": "double buns (chibi girl hairstyle)",
       "description": "Hairstyle reference for chibi girls: two space buns on top of the head with green hair ties and short loose locks, sage green top. 62x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "7ea6db3a-c5bc-430f-9a5c-bc594b8ad7d2.json"
+    },
+    {
+      "keyword": "elf (normal ears)",
+      "description": "Normal kit part, 36x11 px: Long pointed elf ears at the sides of the head, skin colours. Pin: head 17,-3.",
+      "sprite": "a6186c17-f99e-4654-8b49-8a45ef79036d.json"
+    },
+    {
+      "keyword": "glasses (normal round)",
+      "description": "Normal kit part, 14x5 px: Round metal glasses over the eyes. Pin: head 6,-8.",
+      "sprite": "0a3d3cd6-c4ea-4cb4-9e5a-6c86af8bed0b.json"
     },
     {
       "keyword": "goblin",
@@ -206,14 +231,14 @@
       "description": "Hair colour ramps for kit slots 6-9, dark to light (also fur: cat ears). black #15121a #2a2530 #433c4a #615868; dark brown #2a1a16 #44291f #643e2c #8a5a3e; brown (default) #3a2a2c #5c4038 #86604c #b0886a; blonde #8a6230 #b88a3e #dcb45c #f2d98a; red #5a1a14 #8a2a1c #bc4428 #e2703e; white or silver #7a7e8c #a4a8b4 #cfd2da #f2f3f6; pink #8a3a5c #c05a82 #e888aa #f8bad0; blue #1e2e6a #2f4a9c #4a76cc #84aaea; green #1e4a32 #2e6e44 #4a9a5e #80c88a."
     },
     {
+      "keyword": "heavy (normal base)",
+      "description": "Bald heavy (fat) base body, normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, big round belly, thick arms and legs, white tank top, grey shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 51,72; hand-r 12,72; back 31,42; tail 31,78.",
+      "sprite": "72fd421e-8960-409c-943c-97f71864db47.json"
+    },
+    {
       "keyword": "hime cut (chibi girl hairstyle)",
       "description": "Hairstyle reference for chibi girls: hime cut, long straight hair with blunt bangs and cheek-length side locks, white top. 39x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "51d2c896-58ec-49a3-9914-9041c2dbe49d.json"
-    },
-    {
-      "keyword": "humanoid (base)",
-      "description": "Base body with normal adult proportions (about 7 heads tall), 29x113 px, front view slightly turned, standing, arms down. Short brown hair, plain white tank top, grey shorts, white socks and sneakers, so an outfit can be drawn on a layer above.",
-      "sprite": "71d3766c-c2e2-47af-be27-8c3000e9a182.json"
     },
     {
       "keyword": "humanoid (turnaround)",
@@ -226,6 +251,11 @@
       "sprite": "8931f611-cb00-44d4-9156-a459e88c4c0d.json"
     },
     {
+      "keyword": "long hair (normal hair)",
+      "description": "Normal kit part, 34x55 px: Long straight hair past the shoulders, parted in the middle, two layers: paste \"back\" below the body, \"front\" on top. Pin: head 15,4.",
+      "sprite": "d9a7df16-bdb3-4a84-9d08-7964ddf677dd.json"
+    },
+    {
       "keyword": "long straight (chibi girl hairstyle)",
       "description": "Hairstyle reference for chibi girls: very long straight hair down to the waist with straight bangs, white top. 39x111 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "bf1675d7-fb92-475e-94a8-c34569da103e.json"
@@ -234,6 +264,11 @@
       "keyword": "low ponytail (chibi boy hairstyle)",
       "description": "Hairstyle reference for chibi boys: long hair tied back in a low ponytail. 39x113 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "d6a83e05-2b5f-4e06-9004-60414d29cb27.json"
+    },
+    {
+      "keyword": "man (normal base)",
+      "description": "Bald base body for adult men, normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, broad shoulders, white tank top, grey shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 48,74; hand-r 13,74; back 31,44; tail 31,76.",
+      "sprite": "c2a83395-6cdc-4e0e-a1e4-80d384b9da0e.json"
     },
     {
       "keyword": "medium straight (chibi girl hairstyle)",
@@ -246,14 +281,33 @@
       "sprite": "f7086bc8-47ee-4ad5-8414-9cc296602f63.json"
     },
     {
+      "keyword": "muscular (normal base)",
+      "description": "Bald muscular base body, normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, big arms and chest, white tank top, grey shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 49,70; hand-r 14,70; back 31,42; tail 31,66.",
+      "sprite": "20b28f74-ade2-436d-8785-41701d859ea5.json"
+    },
+    {
+      "keyword": "normal (kit)",
+      "description": "Building an adult character with normal proportions from parts (front view). Canvas 64x128 px; every base (woman, man, tall, muscular, heavy (normal base)) has the same head and feet on row 126. Same 32-colour palette and slots as chibi (kit). Steps: save any work; load a base; paste back pieces (a hair part's \"back\" layer) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, horns, hat, glasses, held items. A part's \"Pin: <anchor> X,Y\" means paste_sprite at x = AX - X, y = AY - Y, where AX,AY is that anchor in the base's \"Anchors:\" (head is 31,12 on every base). Items with no part (a bow, a shield) are drawn by hand at the hand anchors. Recolour with one set_palette: a ramp from \"skin (ramps)\" in slots 2-5, one from \"hair (ramps)\" in 6-9."
+    },
+    {
       "keyword": "pixie cut (chibi girl hairstyle)",
       "description": "Hairstyle reference for chibi girls: very short pixie cut with side-swept bangs, grey top. 47x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "44d35233-0205-426b-8913-638c2185e399.json"
     },
     {
+      "keyword": "ponytail (normal hair)",
+      "description": "Normal kit part, 33x39 px: High ponytail hanging down the back on the viewer's right, two layers: paste \"back\" below the body, \"front\" on top. Pin: head 14,4.",
+      "sprite": "18c82653-98a8-4cf4-ba2e-ed03f76d0c81.json"
+    },
+    {
       "keyword": "short curly hair (chibi boy hairstyle)",
       "description": "Hairstyle reference for chibi boys: short curly hair. 56x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "681f6e28-a53f-4145-becc-85ae186b4528.json"
+    },
+    {
+      "keyword": "short hair (normal hair)",
+      "description": "Normal kit part, 17x13 px: Short neat hair (a short men's cut), two layers: paste \"back\" below the body, \"front\" on top. Pin: head 8,0.",
+      "sprite": "b9d132f4-2377-437c-9a5a-c031d11c0561.json"
     },
     {
       "keyword": "short messy hair (chibi boy hairstyle)",
@@ -290,6 +344,16 @@
       "sprite": "f2568c9b-9718-4fe4-8b69-ea1f5f89f00b.json"
     },
     {
+      "keyword": "sword (normal held)",
+      "description": "Normal kit part, 11x39 px: Sword held upright in the right hand (viewer's left), metal blade, leather grip. Pin: hand-r 5,33.",
+      "sprite": "aed6a6b3-6329-4ef3-a441-8240eef1ea07.json"
+    },
+    {
+      "keyword": "tall (normal base)",
+      "description": "Bald tall, lanky base body (long legs, high waist), normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, hands in the pockets, white tank top, black shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 45,61; hand-r 19,61; back 31,42; tail 31,67.",
+      "sprite": "7842e9c6-a4f2-45f1-8d5e-3c64fbb424e8.json"
+    },
+    {
       "keyword": "topknot (chibi boy hairstyle)",
       "description": "Hairstyle reference for chibi boys: hair tied up in a topknot bun. 39x114 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "3624686b-cf91-4118-833b-cc149e7914db.json"
@@ -308,6 +372,16 @@
       "keyword": "undercut (chibi boy hairstyle)",
       "description": "Hairstyle reference for chibi boys: undercut: shaved sides with longer messy hair on top. 49x107 px, about 3 heads tall, front view, whole body included (plain tank top, grey shorts, white sneakers, grey ground shadow) so the hair can be copied onto a chibi of the same size. Dark brown hair: recolour its palette entries for any hair colour.",
       "sprite": "16ba54e2-4bc1-4619-a9c4-94dc2803a13b.json"
+    },
+    {
+      "keyword": "witch hat (normal hat)",
+      "description": "Normal kit part, 31x18 px: Pointed witch hat with a wide brim and a leather band, accent colours. Pin: head 15,12.",
+      "sprite": "eefa02d7-f458-4f3d-8c14-35b7290b1c1e.json"
+    },
+    {
+      "keyword": "woman (normal base)",
+      "description": "Bald base body for adult women, normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, slim, white tank top, grey shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 45,75; hand-r 18,75; back 31,44; tail 31,73.",
+      "sprite": "082e97dd-2b6e-49b6-b7ea-fbc7a597cc3f.json"
     }
   ]
 }

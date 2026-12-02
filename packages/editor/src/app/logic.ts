@@ -5,6 +5,10 @@ export type Anchors = Record<string, [number, number]>;
 /** Anchors of chibi girl (base) (design.md §12): head is the same on every kit base; hands within a pixel or two,
  *  back and tail differ more (heavy's tail is 8 px lower), so a base opened from the library uses its own. */
 export const KIT_ANCHORS: Anchors = { head: [39, 12], 'hand-r': [22, 83], 'hand-l': [57, 83], back: [39, 60], tail: [39, 84] };
+/** Anchors of woman (normal base), the default on the normal family's 64x128 canvas. */
+export const NORMAL_ANCHORS: Anchors = { head: [31, 12], 'hand-r': [18, 75], 'hand-l': [45, 75], back: [31, 44], tail: [31, 73] };
+// shortcut: the family is guessed from the canvas size, so any 64x128 sprite gets the normal anchors; store the family if a third one shares a size
+const defaultAnchors = (t: Pick<Sprite, 'width' | 'height'>): Anchors => (t.width === 64 && t.height === 128 ? NORMAL_ANCHORS : KIT_ANCHORS);
 
 /** "Anchors: head 39,12; hand-l 57,83; ..." of a base's description, or null. */
 export function parseAnchors(description: string): Anchors | null {
@@ -14,12 +18,12 @@ export function parseAnchors(description: string): Anchors | null {
 }
 
 /** The Library tab's "Paste into sprite": a kit part ("Pin: <anchor> X,Y." in its description) lands on that anchor
- *  (of the base opened from the library, else the kit defaults), anything else is centred; a "back" layer goes just
- *  under a layer named "body", the rest on top. Not clipped to the AI area: it is the user's own action.
- *  Temp layer ids; the server picks the real ones. */
-export function libPasteCmds(target: Sprite, src: Sprite, description: string, frame: number, anchors: Anchors = KIT_ANCHORS): { cmds: Cmd[]; x: number; y: number } {
+ *  (of the base opened from the library, else the family defaults for the canvas size), anything else is centred; a
+ *  "back" layer goes just under a layer named "body", the rest on top. Not clipped to the AI area: it is the user's own
+ *  action. Temp layer ids; the server picks the real ones. */
+export function libPasteCmds(target: Sprite, src: Sprite, description: string, frame: number, anchors: Anchors | null = null): { cmds: Cmd[]; x: number; y: number } {
   const pin = /Pin: ([\w-]+) (-?\d+),(-?\d+)\./.exec(description);
-  const a = pin ? (anchors[pin[1]] ?? KIT_ANCHORS[pin[1]]) : undefined;
+  const a = pin ? (anchors?.[pin[1]] ?? defaultAnchors(target)[pin[1]]) : undefined;
   const x = a ? a[0] - Number(pin![2]) : Math.floor((target.width - src.width) / 2);
   const y = a ? a[1] - Number(pin![3]) : Math.floor((target.height - src.height) / 2);
   let n = 0;

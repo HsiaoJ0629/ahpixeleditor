@@ -27,6 +27,9 @@ describe('libPasteCmds (Library tab paste)', () => {
     expect(libPasteCmds(target(), part(['front']), 'Sword. Pin: hand-r 5,33.', 0)).toMatchObject({ x: 17, y: 50 });
     expect(parseAnchors('no anchors here')).toBeNull();
     expect(libPasteCmds(target(), part(['front']), 'Thing. Pin: knee 1,1.', 0)).toMatchObject({ x: 39, y: 59 }); // unknown anchor: centred
+    // no base opened: the normal family's 64x128 canvas uses the normal defaults
+    const normal = createSprite(64, 128);
+    expect(libPasteCmds(normal, part(['front']), 'Elf ears. Pin: head 17,-3.', 0)).toMatchObject({ x: 14, y: 15 });
   });
 
   test('back goes just under body, the rest on top; a back-only part still goes under; an empty front is skipped', () => {

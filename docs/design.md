@@ -822,7 +822,8 @@ with `tall` as a body of the same family) comes after it. A child or elderly hea
 Two parts that use the same material change colour together; that is accepted (Claude can redraw one).
 Outfits Claude draws add their own colours after slot 31.
 
-**Keywords.** `<family> <words a request contains> (<slot or variant>)`, because matching needs every
+**Keywords.** `<family> <words a request contains> (<slot or variant>)` (the `normal` family instead:
+`<words> (normal <slot>)`, see Phase 4 below), because matching needs every
 unbracketed word in the request (§11): `chibi girl (base)`, `chibi muscular (base)`, `chibi ponytail (hair)`,
 `chibi elf (ears)`, `chibi cat (ears)`, `chibi cat (tail)`, `chibi demon (horns)`, `chibi glasses (round)`,
 `chibi witch hat (hat)`, `chibi sword (held)`. Races use the race word (users say "elf girl"); accessories use the
@@ -911,6 +912,15 @@ function pasteCmds(target: Sprite, source: Sprite, opts: {
   one layer named `back`; held items hang from `hand-r`, wings and the bag from `back`, tails from `tail`. The
   editor's *Paste into sprite* uses the anchors of the base last opened from the Library tab (kit defaults,
   the girl's, until then).
+- *Normal kit (Phase 4).* Canvas 64x128, head anchor 31,12, feet on row 126, about 7 heads tall. The woman was
+  generated text-to-image (front view, grid 8), remapped, made bald and given a hand-drawn neutral face in code; the
+  other four bodies were repainted below her neck, the grey floor shadow removed (the most common grey on the rim),
+  legs lengthened to row 126 and her head rows copied back. `tall` has the same head and feet as the others, so it
+  is the lanky body (long legs, high waist), not a taller sprite. **Keywords put the family in the brackets**
+  (`woman (normal base)`, `long hair (normal hair)`, `elf (normal ears)`), because matching needs every unbracketed
+  word in the request and nobody writes "normal"; `list_keywords("normal")` is still the catalogue. The cost: a chibi
+  request with "muscular" or "cat" also lists the normal part; Claude picks by family. `humanoid (base)` is removed.
+  The editor's *Paste into sprite* defaults to the woman's anchors on a 64x128 canvas, the chibi girl's otherwise.
 - `remap-palette.mjs <in.json> <map.json> <out.json>`: rewrites indexes into library slots (map written by
   hand or by Claude: old index to slot) and drops unused colours.
 - `extract-part.mjs <base.json> <edited.json> <out.json>`: pixels that differ from the base; those where the

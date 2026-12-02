@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, untracked, viewChild } from '@angular/core';
 import { getCel, ANCHORS, deserializeSprite, detectGrid, normalizeKeyword, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
-import { frameAt, KIT_ANCHORS, libPasteCmds, parseAnchors, type Anchors, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
+import { frameAt, libPasteCmds, parseAnchors, type Anchors, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
@@ -59,8 +59,8 @@ export class App {
     const store = this.store;
     store.onReset = () => this.preview.set([]);
     store.onSnapshot = () => {
-      // shortcut: a reconnect snapshot of the same document also falls back to the kit defaults; track the loaded keyword server-side if that bites
-      this.baseAnchors = this.pendingAnchors ?? KIT_ANCHORS; // only the snapshot of our own library load keeps that base's anchors
+      // shortcut: a reconnect snapshot of the same document also falls back to the family defaults; track the loaded keyword server-side if that bites
+      this.baseAnchors = this.pendingAnchors; // only the snapshot of our own library load keeps that base's anchors
       this.pendingAnchors = null;
     };
     store.onApplied = (tx) => {
@@ -524,9 +524,9 @@ export class App {
     this.store.send({ type: 'library.list' }); // if the server refuses, this puts the ticked-by-the-browser checkbox back
   }
 
-  /** Anchors of the open document when it is a kit base opened from the Library tab, else the kit defaults.
-   *  Set when the server's snapshot of that load arrives (onReset), so any other load (a file, an import, Claude) resets them. */
-  private baseAnchors: Anchors = KIT_ANCHORS;
+  /** Anchors of the open document when it is a kit base opened from the Library tab, else null (family defaults by canvas size).
+   *  Set when the server's snapshot of that load arrives (onSnapshot), so any other load (a file, an import, Claude) resets them. */
+  private baseAnchors: Anchors | null = null;
   private pendingAnchors: Anchors | null = null;
 
   /** Pastes the selected link's sprite into new layers of the open sprite, one undo step (like paste_sprite).

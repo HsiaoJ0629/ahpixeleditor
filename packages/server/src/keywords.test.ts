@@ -232,16 +232,20 @@ describe('sprites and the built-in library', () => {
 
     const { links } = await new KeywordLibrary(await tmp(), builtinKeywordsDir).list(undefined, { max: Infinity });
     const point = (s: string) => s.split(',').map(Number) as [number, number];
+    // "chibi elf (ears)": family first; "elf (normal ears)": family in the brackets (requests never say "normal")
+    const familyOf = (kw: string) => /\((normal) /.exec(kw)?.[1] ?? kw.split(' ')[0];
     const kits = await Promise.all(links.filter((l) => l.spritePath && /\b(Anchors|Pin):/.test(l.description)).map(async (l) => {
       const s = deserializeSprite(await readFile(l.spritePath!, 'utf8'));
       const anchors = Object.fromEntries([...(l.description.match(/Anchors:([^.]*)\./)?.[1] ?? '').matchAll(/([\w-]+) (-?\d+,-?\d+)/g)].map((m) => [m[1], point(m[2])]));
       const pin = l.description.match(/Pin: ([\w-]+) (-?\d+,-?\d+)\./);
-      return { l, s, family: l.keyword.split(' ')[0], base: l.keyword.endsWith('(base)'), anchors, pin: pin && { anchor: pin[1], at: point(pin[2]) } };
+      return { l, s, family: familyOf(l.keyword), base: /\((normal )?base\)$/.test(l.keyword), anchors, pin: pin && { anchor: pin[1], at: point(pin[2]) } };
     }));
     // so a description that stops parsing cannot make this test check nothing
-    expect(kits.length).toBeGreaterThanOrEqual(30);
+    expect(kits.length).toBeGreaterThanOrEqual(45);
     expect(kits.map((k) => k.l.keyword)).toEqual(expect.arrayContaining(['chibi girl (base)', 'chibi boy (base)', 'chibi muscular (base)', 'chibi heavy (base)', 'chibi long (hair)',
-      'chibi short (hair)', 'chibi elf (ears)', 'chibi cat (ears)', 'chibi glasses (round)']));
+      'chibi short (hair)', 'chibi elf (ears)', 'chibi cat (ears)', 'chibi glasses (round)',
+      'woman (normal base)', 'man (normal base)', 'tall (normal base)', 'muscular (normal base)', 'heavy (normal base)', 'long hair (normal hair)', 'elf (normal ears)', 'sword (normal held)']));
+    expect(new Set(kits.map((k) => k.family))).toEqual(new Set(['chibi', 'normal']));
     for (const k of kits) {
       if (k.base) expect(k.s.layers.map((x) => x.name), k.l.keyword).toEqual(['body']); // paste_sprite's below target
       expect(k.s.palette.colors, k.l.keyword).toEqual(kits[0].s.palette.colors); // one library palette
@@ -252,7 +256,8 @@ describe('sprites and the built-in library', () => {
     }
     for (const family of new Set(kits.map((k) => k.family))) {
       const bases = kits.filter((k) => k.family === family && k.base);
-      expect(links.filter((l) => l.keyword.split(' ')[0] === family).length, family).toBeLessThanOrEqual(50);
+      expect(bases.length, family).toBeGreaterThanOrEqual(4);
+      expect(links.filter((l) => familyOf(l.keyword) === family).length, family).toBeLessThanOrEqual(50);
       for (const b of bases) {
         expect([b.s.width, b.s.height, b.anchors.head], b.l.keyword).toEqual([bases[0].s.width, bases[0].s.height, bases[0].anchors.head]);
       }
@@ -290,7 +295,12 @@ describe('sprites and the built-in library', () => {
     expect(await find('skin')).toEqual(['skin (ramps)']);
     expect(await find('chibi knight boy')).toContain('chibi boy (base)');
     expect(await find('chibi')).toEqual(expect.arrayContaining(['chibi (turnaround)', 'chibi boy (base)', 'chibi girl (base)']));
-    expect(await find('humanoid turnaround')).toEqual(['humanoid (base)', 'humanoid (turnaround)']);
+    expect(await find('humanoid turnaround')).toEqual(['humanoid (turnaround)']);
+    // the normal family (ROADMAP Phase 4): found without the word "normal"; list_keywords("normal") is its catalogue
+    expect(await find('a tall elf ranger woman with a bow')).toEqual(expect.arrayContaining(['tall (normal base)', 'woman (normal base)', 'elf (normal ears)']));
+    expect(await find('a muscular demon man with a sword')).toEqual(expect.arrayContaining(['muscular (normal base)', 'man (normal base)', 'demon (normal horns)', 'sword (normal held)']));
+    expect(await find('chibi elf girl')).not.toContain('woman (normal base)');
+    expect((await find('normal')).length).toBeGreaterThanOrEqual(16);
     expect(await find('skeleton enemy')).toContain('skeleton');
     expect(await find('a goblin archer')).toContain('goblin');
     expect(await find('green slime')).toContain('slime');
