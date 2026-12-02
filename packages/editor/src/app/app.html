@@ -100,7 +100,10 @@
         @if (!e.sprite && !e.image) { <p class="dim">Text only</p> }
       </div>
       @if (libItem()?.sprite) {
-        <div class="row"><button (click)="openLibSprite()" title="Replaces the sprite and clears undo">Open in editor</button></div>
+        <div class="row">
+          <button (click)="openLibSprite()" title="Replaces the sprite and clears undo">Open in editor</button>
+          <button (click)="pasteLibSprite()" [disabled]="!size()" title="Paste into new layers of the open sprite (one undo step). Kit parts land on the head; a back layer goes under the body layer">Paste into sprite</button>
+        </div>
       }
     } @else {
       <p class="dim">Choose a link to see it.</p>
@@ -175,6 +178,8 @@
             <button class="layer-name" (click)="layerSel.set(l.id)" (dblclick)="renaming.set(l.id)" [attr.aria-pressed]="layer()?.id === l.id" [title]="l.name + ' (double-click to rename)'">{{ l.name }}</button>
             <button class="small" (click)="renaming.set(l.id)" [attr.aria-label]="'Rename layer ' + l.name" title="Rename layer">✎</button>
           }
+          <button class="small" (click)="moveLayer(l.id, 1)" [disabled]="$first" [attr.aria-label]="'Move layer ' + l.name + ' up'" title="Move up (undoable)">▲</button>
+          <button class="small" (click)="moveLayer(l.id, -1)" [disabled]="$last" [attr.aria-label]="'Move layer ' + l.name + ' down'" title="Move down (undoable)">▼</button>
           <button class="small" (click)="removeLayer(l.id, l.name)" [disabled]="layers().length < 2 || l.locked" [attr.aria-label]="'Delete layer ' + l.name" title="Delete layer (undoable)">🗑</button>
         </li>
       }

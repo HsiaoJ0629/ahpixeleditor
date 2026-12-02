@@ -17,6 +17,7 @@ export type Cmd =
   | { type: 'setPalette'; colors: Hex[] }
   | { type: 'addLayer'; id: string; name: string; index?: number } // index: 0 = bottom; default on top
   | { type: 'removeLayer'; layerId: string }
+  | { type: 'moveLayer'; layerId: string; index: number } // new position in the stack, 0 = bottom
   | { type: 'addFrame'; duration: number; copy: boolean }
   | { type: 'setFrameDuration'; frame: number; duration: number }
   /** New canvas size; the old image lands with its top-left at (x, y), so negative x/y crop. */
@@ -34,6 +35,7 @@ export type UndoData =
   | { kind: 'palette'; before: Hex[]; cleared: PixelUndo[] }
   | { kind: 'addLayer'; id: string }
   | { kind: 'removeLayer'; index: number; layer: Layer; cels: Cel[] } // where it was, and everything it held
+  | { kind: 'moveLayer'; layerId: string; from: number }
   | { kind: 'addFrame'; frame: number }
   | { kind: 'frameDuration'; frame: number; before: number }
   | { kind: 'resize'; width: number; height: number; cels: { cel: Cel; image: Image }[] } // old size and each cel's old image (by reference, not position)
@@ -205,6 +207,14 @@ export function executeCmd(sprite: Sprite, cmd: Cmd): UndoData {
       sprite.cels = sprite.cels.filter((c) => c.layerId !== cmd.layerId);
       return { kind: 'removeLayer', index, layer, cels };
     }
+    case 'moveLayer': {
+      const layer = getLayer(sprite, cmd.layerId);
+      const to = checkInt(cmd.index, 'layer index', 0, sprite.layers.length - 1);
+      const from = sprite.layers.indexOf(layer);
+      sprite.layers.splice(from, 1);
+      sprite.layers.splice(to, 0, layer);
+      return { kind: 'moveLayer', layerId: layer.id, from };
+    }
     case 'addFrame': {
       const duration = checkInt(cmd.duration, 'duration', 1, 65535);
       const frame = sprite.frames.length;
@@ -288,6 +298,12 @@ export function undoCmd(sprite: Sprite, undo: UndoData): void {
       sprite.layers.splice(undo.index, 0, undo.layer);
       sprite.cels.push(...undo.cels);
       break;
+    case 'moveLayer': {
+      const layer = getLayer(sprite, undo.layerId);
+      sprite.layers.splice(sprite.layers.indexOf(layer), 1);
+      sprite.layers.splice(undo.from, 0, layer);
+      break;
+    }
     case 'addFrame':
       sprite.frames.splice(undo.frame, 1);
       sprite.cels = sprite.cels.filter((c) => c.frame !== undo.frame);

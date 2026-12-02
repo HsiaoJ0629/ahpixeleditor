@@ -214,6 +214,7 @@ Common rules
 | `select_layer(id \| name)` | no | `app.layer = ...` | Name lookup takes the topmost match. |
 | `rename_layer(layer, name)` | yes | `Layer.name = ...` | Decision 22. |
 | `delete_layer(layer)` | yes | `Sprite:deleteLayer()` | Decision 20. |
+| `move_layer(layer, index)` | yes | (none) | `moveLayer`; index 0 is the bottom (decision 26). |
 | `import_pixel_art(path, ...)` | yes, resets | (none) | Decision 21; approximate results and errors point to the `pixel_art_from_image` prompt. |
 | `add_frame(duration?, copy?)` | yes | `Sprite:newEmptyFrame()` / `Sprite:newFrame()` | Appends a frame; `copy: false` (default) = empty, `copy: true` = copy of the last frame's cels. `duration` defaults to 100 ms. Makes it current. |
 | `set_frame_duration(index, duration)` | yes | `Frame.duration = ...` | 1..65535 ms (decision 13). |
@@ -482,8 +483,12 @@ type ClientMsg =
       transaction. Pixels keep their palette indexes, so a part takes the target's current skin and hair
       colours, even after a recolour. No colour-matching merge: no request needs it yet, and kit sprites share one
       palette. An index the target palette does not have is an error, never a silent wrong colour.
-    - *Layer order without a move-layer command.* `addLayer` gets an optional insert `index`; `paste_sprite`
-      takes `below` (a layer) so back parts (hair back, wings, tail) go under the body after the base is loaded.
+    - *Layer order.* `addLayer` gets an optional insert `index`; `paste_sprite` takes `below` (a layer) so back
+      parts (hair back, wings, tail) go under the body after the base is loaded. Later (0.5.0): a `moveLayer
+      {layerId, index}` command (0 = bottom; undo puts it back at its old index), used by the editor's ▲/▼ and
+      the `move_layer` tool. The Library tab's *Paste into sprite* (`libPasteCmds` in the editor) places a kit
+      part at x = 39 - X, y = 12 - Y from its pin, centres anything else, puts a `back` layer under `body`, and
+      is not clipped to the AI area (it is the user's own action).
     - *Placement is text, checked by a test.* A base description lists its anchors and a part description
       its pin (§12). No new `keywords.json` field, no tool change in `link_keyword`: user links can follow
       the same convention, and a library test parses the built-in ones and checks that every part fits.

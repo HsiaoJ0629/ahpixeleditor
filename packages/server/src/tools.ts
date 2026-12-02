@@ -144,6 +144,14 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
     return change(`delete layer ${l.name}`, () => [{ type: 'removeLayer', layerId: l.id }]);
   });
 
+  server.registerTool('move_layer', {
+    description: 'Move a layer (by id or name) to a new place in the stack: index 0 is the bottom, layers-1 the top. Undoable.',
+    inputSchema: { layer: z.string(), index: int.min(0) },
+  }, ({ layer, index }) => {
+    const l = session.findLayer(layer);
+    return change(`move layer ${l.name} to ${index}`, () => [{ type: 'moveLayer', layerId: l.id, index }]);
+  });
+
   server.registerTool('rename_layer', {
     description: 'Rename a layer (by id or name). Undoable.',
     inputSchema: { layer: z.string(), name: z.string().min(1).max(200) },

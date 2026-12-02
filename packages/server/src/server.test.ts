@@ -238,6 +238,11 @@ describe('MCP tools', () => {
     expect(names.slice(-2)).toEqual(['front', 'hat']);
     expect(row(session, 0, session.currentLayer().id, 1)).toBe('2220');
     expect((await call('paste_sprite', { path: part, below: 'nope' })).text).toMatch(/^no layer with id or name "nope"/);
+    // move_layer: one undo step
+    expect((await call('move_layer', { layer: 'hat', index: 0 })).isError).toBe(false);
+    expect(session.sprite.layers[0].name).toBe('hat');
+    await call('undo');
+    expect(session.sprite.layers.at(-1)!.name).toBe('hat');
 
     await writeFile(join(dir, 'bad.json'), '{"format":"nope"}');
     await call('create_sprite', { width: 2, height: 2, palette: ['#000000', '#ffffff'] });

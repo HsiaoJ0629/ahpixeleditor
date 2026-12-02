@@ -187,7 +187,10 @@ and unlinking yours brings the built-in one back. Built-in links cannot be remov
 
 **Library tab.** Manage the library yourself in the editor's **Library** tab: browse your links and the
 built-in ones, preview their sprites and images, add a link with the current sprite, a `.json` file or text
-only, edit a description, rename, give a link a new sprite, delete it, or open a sprite in the editor.
+only, edit a description, rename, give a link a new sprite, delete it, open a sprite in the editor, or
+**paste** it into the open sprite as new layers (one undo step; a kit part such as `chibi long (hair)` lands on
+the head of a chibi base, and its back layer goes under the `body` layer). Reorder layers with ▲/▼ in the
+layer list.
 Built-in links are read-only there. Untick a link (yours or built-in) to disable it: it stays in the
 library, but Claude and keyword search skip it until you tick it again. Library changes are not part of the sprite and have no undo step.
 
@@ -204,7 +207,7 @@ proportions), and follows that style unless your request says otherwise. Keep th
 | `set_palette(colors)` / `set_palette_color(index, color)` | Change the palette |
 | `draw_pixel_map(x, y, rows, legend)` | Draw a text grid; the main drawing tool |
 | `draw_pixels(points)`, `line(...)`, `rect(...)`, `fill(x, y, index)` | Basic drawing |
-| `add_layer(name)`, `select_layer(layer)`, `rename_layer(layer, name)`, `delete_layer(layer)` | Layers |
+| `add_layer(name)`, `select_layer(layer)`, `rename_layer(layer, name)`, `move_layer(layer, index)`, `delete_layer(layer)` | Layers (index 0 is the bottom) |
 | `add_frame(duration?, copy?)`, `select_frame(index)`, `set_frame_duration(index, duration)` | Frames |
 | `export_sprite_sheet(path, scale?)` | Save all frames side by side as one PNG |
 | `get_pixels(layer?, frame?)` | Read a layer back as a text grid |

@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, untracked, viewChild } from '@angular/core';
 import { getCel, ANCHORS, deserializeSprite, detectGrid, normalizeKeyword, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
-import { frameAt, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
+import { frameAt, libPasteCmds, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
@@ -517,6 +517,27 @@ export class App {
   enableLib(keyword: string, enabled: boolean): void {
     this.store.send({ type: 'library.enable', keyword, enabled });
     this.store.send({ type: 'library.list' }); // if the server refuses, this puts the ticked-by-the-browser checkbox back
+  }
+
+  /** Pastes the selected link's sprite into new layers of the open sprite, one undo step (like paste_sprite).
+   *  A kit part ("Pin: head X,Y.") lands on the kit head anchor 39,12; anything else is centred. A "back" layer
+   *  goes under a layer named "body". */
+  pasteLibSprite(): void {
+    const src = this.libSprite(), target = this.store.sprite, e = this.libEntry();
+    if (!src || typeof src === 'string' || !target || !e) return;
+    try {
+      const { cmds, x, y } = libPasteCmds(target, src, e.description, this.frame());
+      this.store.error.set(null);
+      this.submit(`paste ${e.keyword} at ${x},${y}`, cmds);
+      this.openTab('editor');
+    } catch (err) { this.store.error.set(`${e.keyword}: ${(err as Error).message}`); }
+  }
+
+  /** Moves a layer up (+1, towards the top) or down (-1) in the stack; undoable. */
+  moveLayer(layerId: string, delta: number): void {
+    const layers = this.store.sprite?.layers ?? [], from = layers.findIndex((l) => l.id === layerId), to = from + delta;
+    if (from < 0 || to < 0 || to >= layers.length) return;
+    this.submit(`move layer ${layers[from].name} ${delta > 0 ? 'up' : 'down'}`, [{ type: 'moveLayer', layerId, index: to }]);
   }
 
   openLibSprite(): void {

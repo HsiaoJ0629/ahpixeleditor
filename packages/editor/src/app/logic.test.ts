@@ -1,6 +1,34 @@
 import { createSprite, executeCmd, getCel, type PixelPoint } from '@ahpixeleditor/core';
 import { describe, expect, test } from 'vitest';
-import { frameAt, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
+import { frameAt, libPasteCmds, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
+
+describe('libPasteCmds (Library tab paste)', () => {
+  /** A 2x2 part: layers named as given, each with one pixel of colour 2 at (0,0) unless empty. */
+  const part = (names: string[], empty: string[] = []) => {
+    const s = createSprite(2, 2);
+    names.forEach((name, i) => {
+      if (i === 0) s.layers[0].name = name; else executeCmd(s, { type: 'addLayer', id: `S${i}`, name });
+      if (!empty.includes(name)) getCel(s, s.layers[i].id, 0).image.pixels[0] = 2;
+    });
+    return s;
+  };
+  const target = () => { const t = createSprite(80, 120); t.layers[0].name = 'body'; executeCmd(t, { type: 'addLayer', id: 'L2', name: 'top' }); return t; };
+  const run = (t: ReturnType<typeof target>, cmds: ReturnType<typeof libPasteCmds>['cmds']) => { cmds.forEach((c) => executeCmd(t, c)); return t.layers.map((l) => l.name); };
+
+  test('a pinned part lands on the kit head anchor; no pin is centred', () => {
+    expect(libPasteCmds(target(), part(['front']), 'Chibi kit part. Pin: head 30,-14.', 0)).toMatchObject({ x: 9, y: 26 });
+    expect(libPasteCmds(target(), part(['front']), 'a slime', 0)).toMatchObject({ x: 39, y: 59 });
+  });
+
+  test('back goes just under body, the rest on top; a back-only part still goes under; an empty front is skipped', () => {
+    let t = target();
+    expect(run(t, libPasteCmds(t, part(['back', 'front']), 'Pin: head 0,0.', 0).cmds)).toEqual(['back', 'body', 'top', 'front']);
+    t = target();
+    expect(run(t, libPasteCmds(t, part(['back']), 'Pin: head 0,0.', 0).cmds)).toEqual(['back', 'body', 'top']);
+    t = target();
+    expect(run(t, libPasteCmds(t, part(['back', 'front'], ['front']), 'Pin: head 0,0.', 0).cmds)).toEqual(['back', 'body', 'top']);
+  });
+});
 
 describe('tool -> command mapping', () => {
   test('a pencil stroke gives one setPixels with gap-free, unique points', () => {

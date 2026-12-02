@@ -1,5 +1,33 @@
 // Pure editor logic (no Angular, no DOM), so vitest can test it.
-import { resolvePixels, type Cmd, type PixelPoint, type Point, type Sprite } from '@ahpixeleditor/core';
+import { pasteCmds, resolvePixels, type Cmd, type PixelPoint, type Point, type Sprite } from '@ahpixeleditor/core';
+
+/** Head anchor of every chibi kit base (design.md §12; also written in the "chibi (kit)" link). */
+export const KIT_HEAD = { x: 39, y: 12 };
+
+/** The Library tab's "Paste into sprite": a kit part ("Pin: head X,Y." in its description) lands on the kit head
+ *  anchor, anything else is centred; a "back" layer goes just under a layer named "body", the rest on top.
+ *  Not clipped to the AI area: it is the user's own action. Temp layer ids; the server picks the real ones. */
+export function libPasteCmds(target: Sprite, src: Sprite, description: string, frame: number): { cmds: Cmd[]; x: number; y: number } {
+  const pin = /Pin: head (-?\d+),(-?\d+)\./.exec(description);
+  const x = pin ? KIT_HEAD.x - Number(pin[1]) : Math.floor((target.width - src.width) / 2);
+  const y = pin ? KIT_HEAD.y - Number(pin[2]) : Math.floor((target.height - src.height) / 2);
+  let n = 0;
+  const at = { x, y, frame, newLayerId: () => `paste${++n}` };
+  const body = target.layers.find((l) => l.name === 'body');
+  const back = src.layers.filter((l) => l.name === 'back');
+  if (!body || !back.length) return { cmds: pasteCmds(target, src, at), x, y };
+  // two sprites: the back layers, and everything else; each pasted in one call so empty layers are just skipped
+  const split = (keep: (name: string) => boolean): Sprite => {
+    const ids = new Set(src.layers.filter((l) => keep(l.name)).map((l) => l.id));
+    return { ...src, layers: src.layers.filter((l) => ids.has(l.id)), cels: src.cels.filter((c) => ids.has(c.layerId)) };
+  };
+  const rest = split((nm) => nm !== 'back');
+  const cmds = pasteCmds(target, split((nm) => nm === 'back'), { ...at, below: body.id });
+  if (rest.layers.length) {
+    try { cmds.push(...pasteCmds(target, rest, at)); } catch (e) { if (!/nothing to paste/.test((e as Error).message)) throw e; }
+  }
+  return { cmds, x, y };
+}
 
 export const PIXEL_MS = 10;   // playback speed of AI strokes
 export const TX_CAP_MS = 1500; // decision 4: each AI transaction plays at most this long

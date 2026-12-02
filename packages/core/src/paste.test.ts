@@ -29,6 +29,21 @@ describe('addLayer index', () => {
   });
 });
 
+describe('moveLayer', () => {
+  test('moves a layer in the stack; undo puts it back; bad index or id throws', () => {
+    const s = createSprite(2, 2);
+    executeCmd(s, { type: 'addLayer', id: 'B', name: 'b' });
+    executeCmd(s, { type: 'addLayer', id: 'C', name: 'c' });
+    const u = executeCmd(s, { type: 'moveLayer', layerId: 'C', index: 0 });
+    expect(s.layers.map((l) => l.id)).toEqual(['C', 'L1', 'B']);
+    undoCmd(s, u);
+    expect(s.layers.map((l) => l.id)).toEqual(['L1', 'B', 'C']);
+    for (const index of [-1, 3, 0.5]) expect(() => executeCmd(s, { type: 'moveLayer', layerId: 'B', index })).toThrow(/layer index/);
+    expect(() => executeCmd(s, { type: 'moveLayer', layerId: 'nope', index: 0 })).toThrow(/no layer/);
+    expect(s.layers.map((l) => l.id)).toEqual(['L1', 'B', 'C']);
+  });
+});
+
 describe('pasteCmds', () => {
   test('offset lands pixels; overhang and negative offsets clip; index 0 never written', () => {
     const t = createSprite(4, 4);
