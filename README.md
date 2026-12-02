@@ -32,6 +32,9 @@ contains none of its code.
   by hand in a style you describe (see [Recreate an image in your own style](#recreate-an-image-in-your-own-style)).
 - Select an area (`M`) to limit the AI to it: its drawing only changes pixels inside the selection,
   and palette changes are refused until you clear it (`Esc`).
+- Character kits: chibi and normal base bodies plus hair, ears, horns, wings, hats and held items that
+  Claude (or you, from the Library tab) pastes together (see [Character kits](#character-kits)).
+- A Library tab to manage the keyword library: browse, preview, add, rename, disable, delete and paste.
 
 ## Requirements
 
@@ -180,7 +183,7 @@ looking at a picture. Pass its absolute path as `sprite` to `link_keyword`; a li
 sprite, both or neither. `load` replaces the open sprite, so Claude saves your work first.
 
 The package also ships a built-in, read-only library of sprite references (`packages/server/library/`):
-chibi and humanoid base bodies and turnarounds, a few monsters, and 22 chibi hairstyles
+two character kits (below), chibi and humanoid turnarounds, a few monsters, and 22 chibi hairstyle references
 (`list_keywords("hairstyle")` lists them).
 `list_keywords` searches it together with yours; if you link the same keyword yourself, your link wins,
 and unlinking yours brings the built-in one back. Built-in links cannot be removed.
@@ -197,6 +200,26 @@ library, but Claude and keyword search skip it until you tick it again. Library 
 **Your taste.** Your own links are also how Claude learns your style: before drawing it lists them
 (`list_keywords` with `mine: true`) and looks at a few of your sprites (size, palette, outline,
 proportions), and follows that style unless your request says otherwise. Keep the sprites you like there.
+
+### Character kits
+
+Ask for a character ("a chibi elf girl with long silver hair and round glasses", "a tall elf ranger woman
+with a bow") and Claude builds it from parts instead of drawing every pixel: it loads a bald base body,
+pastes the parts with `paste_sprite`, draws the outfit on its own layer, and recolours skin and hair.
+
+- **Families.** `chibi` (80x120, about 3 heads tall: girl, boy, muscular, heavy) and `normal` (64x128,
+  about 7 heads tall: woman, man, tall, muscular, heavy). Every base of a family has the same head at the
+  same pixels and the feet on the same row, so every part fits every base.
+- **Parts.** Hairstyles (with a `back` layer that goes under the body), ears, horns, hats, glasses and held
+  items in both families; tails, wings, earrings and a bag in chibi only. `list_keywords("chibi")` and `list_keywords("normal")` list a
+  family; `chibi (kit)` and `normal (kit)` explain how to put one together.
+- **Anchors.** A base's description lists its anchors (`head`, `hand-l`, `hand-r`, `back`, `tail`); a part's
+  `Pin: <anchor> X,Y` says which of its pixels goes on that anchor.
+- **Ramps.** All kit sprites share one 32-colour palette. `skin (ramps)` and `hair (ramps)` hold named
+  4-colour ramps (light to deep skin, green, blue and grey fantasy skins, nine hair colours); one
+  `set_palette` recolours the whole character.
+- **By hand.** In the Library tab, open a base, then select a part and press **Paste into sprite**: it lands
+  on that base's anchor.
 
 ## MCP tools
 

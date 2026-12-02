@@ -1,6 +1,6 @@
 # ahpixeleditor: design
 
-Status: 0.4.0 (keyword library and built-in library, decisions 24-25, §11); 0.5.0 character kits are planned (decision 26, §12). Update this file whenever a decision changes. The roadmap (kept locally, not in the repo) holds the steps;
+Status: 0.5.0 (character kits, decision 26, §12; Library tab, decision 27), after 0.4.0 (keyword library and built-in library, decisions 24-25, §11). Update this file whenever a decision changes. The roadmap (kept locally, not in the repo) holds the steps;
 this file holds the reasons and the shapes other packages depend on.
 
 Inspired by Aseprite. Everything here is described in our own words; Aseprite files are linked,

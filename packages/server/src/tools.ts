@@ -29,7 +29,7 @@ const changedPixels = (e: Entry) =>
   e.undo.reduce((n, u) => n + (u.kind === 'pixels' ? u.changes.length : 0), 0);
 
 export function createMcpServer(session: Session, editorDir?: string, keywords = new KeywordLibrary(defaultKeywordsDir(), builtinKeywordsDir)): McpServer {
-  const server = new McpServer({ name: 'ahpixeleditor', version: '0.4.0' });
+  const server = new McpServer({ name: 'ahpixeleditor', version: '0.5.0' });
 
   const resolveTarget = (layer?: string, frame?: number) => {
     const l = layer === undefined ? session.currentLayer() : session.findLayer(layer);
