@@ -28,19 +28,48 @@
       "sprite": "c2b0a2a1-43e8-4ccb-98bb-dc89b046c8ef.json"
     },
     {
+      "keyword": "chibi (kit)",
+      "description": "How to build a chibi character from parts (front view). Canvas 80x120 px; every chibi base has the same head at the same pixels and feet on row 116. All kit sprites share one 32-colour palette: 1 outline, 2-5 skin, 6-9 hair, 10-11 eyes, 12 white, 13 mouth, 14-16 top, 17-19 shorts, 20-21 shoes, 22-25 metal, 26-28 wood and leather, 29-31 accent. Steps: save any work; load a base (chibi girl (base) or chibi boy (base)); paste back pieces (a hair part's \"back\" layer) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, horns, hat, glasses, held items. A part's \"Pin: head X,Y\" means paste_sprite at x = 39 - X, y = 12 - Y (the head anchor of every base is 39,12; hand, back and tail anchors are in each base's description). Recolour with one set_palette: read the palette with get_sprite_info, put a ramp from \"skin (ramps)\" in slots 2-5 and one from \"hair (ramps)\" in 6-9."
+    },
+    {
       "keyword": "chibi (turnaround)",
       "description": "Turnaround sheet of one chibi girl, 111x118 px, about 3 heads tall, six figures in two rows. Top row: two front views and one back view turned to the side. Bottom row (smaller): one front view and two back views. Long grey hair (recolour its palette entries for any hair colour), white tank top and shorts, grey socks. Use for 4-direction (top-down) characters.",
       "sprite": "1266bd7e-8a1e-4de0-a109-2b6541db5285.json"
     },
     {
       "keyword": "chibi boy (base)",
-      "description": "Base body for chibi boys, 88x110 px, about 3 heads tall: front view on the left, back view on the right. Short dark brown hair, plain white tank top, grey shorts and white sneakers, so an outfit can be drawn on a layer above. Grey ground shadow under the feet.",
-      "sprite": "9cf17d58-9046-4232-a95a-976a3ea88233.json"
+      "description": "Bald base body for chibi boys (kit), 80x120 px, about 3 heads tall, front view, standing, arms down, white tank top, grey shorts, white sneakers, layer \"body\", same head as chibi girl (base), library palette (see chibi (kit)). Paste hair and other chibi parts on it. Anchors: head 39,12; hand-l 57,84; hand-r 22,84; back 39,62; tail 39,88.",
+      "sprite": "d03304fb-23b6-464e-a1e0-b054658bd809.json"
+    },
+    {
+      "keyword": "chibi cat (ears)",
+      "description": "Chibi kit part, 40x20 px: Cat ears on top of the head in the hair colours, pink inside. Pin: head 19,10.",
+      "sprite": "7cd8e22a-7958-4b3c-a8e4-ad9f41d4c36f.json"
+    },
+    {
+      "keyword": "chibi elf (ears)",
+      "description": "Chibi kit part, 62x18 px: Long pointed elf ears on both sides of the head, skin colours. Pin: head 30,-14.",
+      "sprite": "06c9a229-3d1a-4fd3-8339-87741cc27b1a.json"
     },
     {
       "keyword": "chibi girl (base)",
-      "description": "Base body for chibi girls, 72x112 px, about 3 heads tall, front view, standing, arms down. Neutral grey wavy hair (recolour its palette entries for any hair colour), green eyes, plain white tank top, grey shorts and white sneakers, so an outfit can be drawn on a layer above. Small grey ground shadow under the feet.",
-      "sprite": "c7955cf4-caa7-41f0-8d78-f4935534a67f.json"
+      "description": "Bald base body for chibi girls (kit), 80x120 px, about 3 heads tall, front view, standing, arms down, white tank top, grey shorts, white sneakers, layer \"body\", same head as chibi boy (base), library palette (see chibi (kit)). Paste hair and other chibi parts on it. Anchors: head 39,12; hand-l 57,83; hand-r 22,83; back 39,60; tail 39,84.",
+      "sprite": "75da403e-e08e-469c-908e-66f3c0fe96e2.json"
+    },
+    {
+      "keyword": "chibi glasses (round)",
+      "description": "Chibi kit part, 40x11 px: Round glasses with thin dark metal frames over both eyes. Pin: head 19,-20.",
+      "sprite": "b5dfbf28-03bd-40db-aa24-c0f1ef2a6e19.json"
+    },
+    {
+      "keyword": "chibi long (hair)",
+      "description": "Chibi kit part, 60x89 px: Very long straight hair to the waist with straight bangs, two layers: paste \"back\" below the body, \"front\" on top. Pin: head 29,9.",
+      "sprite": "93febd3a-3008-460b-909c-171173c2884f.json"
+    },
+    {
+      "keyword": "chibi short (hair)",
+      "description": "Chibi kit part, 47x41 px: Short messy spiky hair, two layers: paste \"back\" below the body, \"front\" on top. Pin: head 22,8.",
+      "sprite": "71d1684d-02ca-48a6-8ab4-c7847768d6fc.json"
     },
     {
       "keyword": "curtain bangs (chibi boy hairstyle)",
@@ -56,6 +85,10 @@
       "keyword": "goblin",
       "description": "Goblin enemy, 55x82 px, front view, green muscular body, big pointy ears, red mohawk, yellow eyes, holding a long wooden club upright, ragged green clothes and purple boots. Small grey ground shadow.",
       "sprite": "f49bbb07-71c4-411d-af00-0827125759f7.json"
+    },
+    {
+      "keyword": "hair (ramps)",
+      "description": "Hair colour ramps for kit slots 6-9, dark to light (also fur: cat ears). black #15121a #2a2530 #433c4a #615868; dark brown #2a1a16 #44291f #643e2c #8a5a3e; brown (default) #3a2a2c #5c4038 #86604c #b0886a; blonde #8a6230 #b88a3e #dcb45c #f2d98a; red #5a1a14 #8a2a1c #bc4428 #e2703e; white or silver #7a7e8c #a4a8b4 #cfd2da #f2f3f6; pink #8a3a5c #c05a82 #e888aa #f8bad0; blue #1e2e6a #2f4a9c #4a76cc #84aaea; green #1e4a32 #2e6e44 #4a9a5e #80c88a."
     },
     {
       "keyword": "hime cut (chibi girl hairstyle)",
@@ -121,6 +154,10 @@
       "keyword": "skeleton",
       "description": "Skeleton enemy, 60x96 px, front view, standing, one sword held up in its right hand (viewer's left), brown fur shoulder pads, teal loincloth, bone colours from dark brown to pale yellow.",
       "sprite": "985c0e11-3190-4865-b1ef-8b51b658ee83.json"
+    },
+    {
+      "keyword": "skin (ramps)",
+      "description": "Skin colour ramps for kit slots 2-5, dark to light. porcelain #b97a68 #dc9e88 #f2c6b2 #fde6da; light (default) #9c5a44 #c97f61 #e9a985 #f8d2b2; warm beige #8e5638 #b97a52 #dca274 #f0c89c; tan #7a4630 #a3633f #c98656 #e3aa78; brown #573222 #7c4a30 #a26a44 #c48d5e; deep brown #2e1a14 #4a2a1e #6b4029 #8e5c3c; fantasy green (orc) #2f5a2c #4c8a3e #74b257 #a6d67e; fantasy blue #2b3f78 #3f64aa #6a92d4 #a2c2ee; fantasy grey (undead) #4c5058 #6e7480 #979ea8 #c4c9d0."
     },
     {
       "keyword": "slicked back hair (chibi boy hairstyle)",

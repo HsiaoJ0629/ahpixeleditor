@@ -879,6 +879,26 @@ function pasteCmds(target: Sprite, source: Sprite, opts: {
   repaints only a masked region: the hair region for a hairstyle, the region below the neck for a body.
   The result is imported at grid 8, aligned to the base by the offset where unchanged pixels match best,
   and the changed pixels become the part.
+  *Spike result (0.5.0 Phase 2): works for both.* Setup: base x8 nearest at a multiple of 8 (girl 72x112 at
+  224,64), flat `#00ff00` around it; mask is a black/white PNG in sprite pixels x8; SDXL base 1.0 + pixel-art-xl
+  at strength 1.0, `dpmpp_2m` `karras`, 28 steps, cfg 6.5; negative "blurry, smooth shading, gradient, 3d render,
+  photo, text, watermark, extra limbs, deformed, cropped, background scenery".
+  - Bald first, in code, not by the generator: inpainting the old hair's outline fills that whole shape with
+    skin (a huge head). Code: hair pixels inside a skull ellipse above the jaw become skin, the rest
+    transparent, forehead above the brows filled, eyes kept, then a 1 px outline around the head.
+  - Hair: mask = head ellipse grown about 8 px (more for long hair), minus the face box, above the shoulders.
+    `SetLatentNoiseMask` at denoise 0.95 keeps the hair tight on the skull (best); `VAEEncodeForInpaint` at 1.0
+    gives fuller hair. Prompt: "pixel art, chibi girl with <hairstyle>, plain flat green background". 3/3 seeds
+    sat on the head with no gap.
+  - Body: mask = every opaque pixel from the neck row down, grown 8 px (a 4 px margin is too tight for a
+    muscular body). Both encoders work (6/6 seeds); clothes colours drift, which the palette remap fixes.
+- *Chibi kit as built (Phase 2).* Canvas 80x120, head anchor 39,12 (top of the skull), feet on row 116,
+  base layer named `body`. Only the girl body was picked from the generated set (made bald in code); the boy
+  body was repainted below the neck of the girl's head and the head rows copied back, so every base has the
+  identical head by construction. Hair keywords carry only the words a request uses (`chibi long (hair)`,
+  `chibi short (hair)`), the cut goes in the description. Making a part from a repaint: `import-generated.mjs`
+  (cells at grid 8, aligned by best match), keep in-mask pixels that differ from the base, hair onto slots
+  6-9 by brightness (very dark to 1), then `extract-part.mjs`. Library colours: `scripts/library-palette.json`.
 - `remap-palette.mjs <in.json> <map.json> <out.json>`: rewrites indexes into library slots (map written by
   hand or by Claude: old index to slot) and drops unused colours.
 - `extract-part.mjs <base.json> <edited.json> <out.json>`: pixels that differ from the base; those where the

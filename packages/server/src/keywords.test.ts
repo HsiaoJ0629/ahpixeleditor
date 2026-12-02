@@ -238,7 +238,11 @@ describe('sprites and the built-in library', () => {
       const pin = l.description.match(/Pin: ([\w-]+) (-?\d+,-?\d+)\./);
       return { l, s, family: l.keyword.split(' ')[0], base: l.keyword.endsWith('(base)'), anchors, pin: pin && { anchor: pin[1], at: point(pin[2]) } };
     }));
+    // so a description that stops parsing cannot make this test check nothing
+    expect(kits.map((k) => k.l.keyword)).toEqual(expect.arrayContaining(['chibi girl (base)', 'chibi boy (base)', 'chibi long (hair)',
+      'chibi short (hair)', 'chibi elf (ears)', 'chibi cat (ears)', 'chibi glasses (round)']));
     for (const k of kits) {
+      if (k.base) expect(k.s.layers.map((x) => x.name), k.l.keyword).toEqual(['body']); // paste_sprite's below target
       expect(k.s.palette.colors, k.l.keyword).toEqual(kits[0].s.palette.colors); // one library palette
       expect(k.s.palette.colors, k.l.keyword).toHaveLength(32);
       expect(k.s.layers.length, k.l.keyword).toBeLessThanOrEqual(2);
@@ -271,9 +275,13 @@ describe('sprites and the built-in library', () => {
     expect(girl.filter((k) => k.endsWith('(chibi girl hairstyle)')).length).toBeGreaterThanOrEqual(10);
     expect(girl.some((k) => k.includes('boy'))).toBe(false);
     expect((await find('chibi boy hairstyle')).length).toBeGreaterThanOrEqual(10);
-    expect(await find('a chibi nurse girl')).toEqual(['chibi (turnaround)', 'chibi girl (base)']);
-    expect(await find('chibi girl with twin tails and a red dress')).toEqual(['chibi (turnaround)', 'chibi girl (base)', 'twin tails (chibi girl hairstyle)']);
-    expect(await find('chibi boy with an afro')).toEqual(['afro (chibi boy hairstyle)', 'chibi (turnaround)', 'chibi boy (base)']);
+    expect(await find('a chibi nurse girl')).toEqual(['chibi (kit)', 'chibi (turnaround)', 'chibi girl (base)']);
+    expect(await find('chibi girl with twin tails and a red dress')).toEqual(['chibi (kit)', 'chibi (turnaround)', 'chibi girl (base)', 'twin tails (chibi girl hairstyle)']);
+    expect(await find('chibi boy with an afro')).toEqual(['afro (chibi boy hairstyle)', 'chibi (kit)', 'chibi (turnaround)', 'chibi boy (base)']);
+    // the kit request of ROADMAP Phase 2: base, kit, the parts it names
+    expect(await find('chibi elf girl with long silver hair, round glasses, dark skin, in a school uniform')).toEqual(expect.arrayContaining(
+      ['chibi (kit)', 'chibi girl (base)', 'chibi long (hair)', 'chibi elf (ears)', 'chibi glasses (round)']));
+    expect(await find('skin')).toEqual(['skin (ramps)']);
     expect(await find('chibi knight boy')).toContain('chibi boy (base)');
     expect(await find('chibi')).toEqual(expect.arrayContaining(['chibi (turnaround)', 'chibi boy (base)', 'chibi girl (base)']));
     expect(await find('humanoid turnaround')).toEqual(['humanoid (base)', 'humanoid (turnaround)']);

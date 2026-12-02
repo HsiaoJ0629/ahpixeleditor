@@ -1,0 +1,20 @@
+{
+  "about": "The 32-slot library palette of design.md §12. Slot 0 transparent; ramps are dark to light.",
+  "slots": {
+    "0": "transparent", "1": "outline", "2-5": "skin", "6-9": "hair", "10-11": "iris dark, light", "12": "white",
+    "13": "mouth and blush", "14-16": "base top", "17-19": "base bottom", "20-21": "shoes", "22-25": "metal",
+    "26-28": "wood and leather", "29-31": "accent"
+  },
+  "colors": [
+    "#000000", "#2a1c22",
+    "#9c5a44", "#c97f61", "#e9a985", "#f8d2b2",
+    "#3a2a2c", "#5c4038", "#86604c", "#b0886a",
+    "#24646e", "#4fbab4", "#f6f4f0", "#c4546a",
+    "#a7afbd", "#d3d9e2", "#f2f4f7",
+    "#4b5160", "#6c7484", "#9199a8",
+    "#9da2ad", "#e6e8ec",
+    "#454d5c", "#77818f", "#aeb8c5", "#e1e7ef",
+    "#5a3a26", "#8a5a36", "#ba8654",
+    "#5e2a66", "#a2468a", "#e07eae"
+  ]
+}
