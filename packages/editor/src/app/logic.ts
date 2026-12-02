@@ -1,16 +1,27 @@
 // Pure editor logic (no Angular, no DOM), so vitest can test it.
 import { pasteCmds, resolvePixels, type Cmd, type PixelPoint, type Point, type Sprite } from '@ahpixeleditor/core';
 
-/** Head anchor of every chibi kit base (design.md §12; also written in the "chibi (kit)" link). */
-export const KIT_HEAD = { x: 39, y: 12 };
+export type Anchors = Record<string, [number, number]>;
+/** Anchors of chibi girl (base) (design.md §12): head is the same on every kit base; hands within a pixel or two,
+ *  back and tail differ more (heavy's tail is 8 px lower), so a base opened from the library uses its own. */
+export const KIT_ANCHORS: Anchors = { head: [39, 12], 'hand-r': [22, 83], 'hand-l': [57, 83], back: [39, 60], tail: [39, 84] };
 
-/** The Library tab's "Paste into sprite": a kit part ("Pin: head X,Y." in its description) lands on the kit head
- *  anchor, anything else is centred; a "back" layer goes just under a layer named "body", the rest on top.
- *  Not clipped to the AI area: it is the user's own action. Temp layer ids; the server picks the real ones. */
-export function libPasteCmds(target: Sprite, src: Sprite, description: string, frame: number): { cmds: Cmd[]; x: number; y: number } {
-  const pin = /Pin: head (-?\d+),(-?\d+)\./.exec(description);
-  const x = pin ? KIT_HEAD.x - Number(pin[1]) : Math.floor((target.width - src.width) / 2);
-  const y = pin ? KIT_HEAD.y - Number(pin[2]) : Math.floor((target.height - src.height) / 2);
+/** "Anchors: head 39,12; hand-l 57,83; ..." of a base's description, or null. */
+export function parseAnchors(description: string): Anchors | null {
+  const m = /Anchors:([^.]*)\./.exec(description);
+  if (!m) return null;
+  return Object.fromEntries([...m[1].matchAll(/([\w-]+) (-?\d+),(-?\d+)/g)].map((a) => [a[1], [Number(a[2]), Number(a[3])]]));
+}
+
+/** The Library tab's "Paste into sprite": a kit part ("Pin: <anchor> X,Y." in its description) lands on that anchor
+ *  (of the base opened from the library, else the kit defaults), anything else is centred; a "back" layer goes just
+ *  under a layer named "body", the rest on top. Not clipped to the AI area: it is the user's own action.
+ *  Temp layer ids; the server picks the real ones. */
+export function libPasteCmds(target: Sprite, src: Sprite, description: string, frame: number, anchors: Anchors = KIT_ANCHORS): { cmds: Cmd[]; x: number; y: number } {
+  const pin = /Pin: ([\w-]+) (-?\d+),(-?\d+)\./.exec(description);
+  const a = pin ? (anchors[pin[1]] ?? KIT_ANCHORS[pin[1]]) : undefined;
+  const x = a ? a[0] - Number(pin![2]) : Math.floor((target.width - src.width) / 2);
+  const y = a ? a[1] - Number(pin![3]) : Math.floor((target.height - src.height) / 2);
   let n = 0;
   const at = { x, y, frame, newLayerId: () => `paste${++n}` };
   const body = target.layers.find((l) => l.name === 'body');

@@ -1,6 +1,6 @@
 import { createSprite, executeCmd, getCel, type PixelPoint } from '@ahpixeleditor/core';
 import { describe, expect, test } from 'vitest';
-import { frameAt, libPasteCmds, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
+import { frameAt, libPasteCmds, parseAnchors, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
 
 describe('libPasteCmds (Library tab paste)', () => {
   /** A 2x2 part: layers named as given, each with one pixel of colour 2 at (0,0) unless empty. */
@@ -18,6 +18,15 @@ describe('libPasteCmds (Library tab paste)', () => {
   test('a pinned part lands on the kit head anchor; no pin is centred', () => {
     expect(libPasteCmds(target(), part(['front']), 'Chibi kit part. Pin: head 30,-14.', 0)).toMatchObject({ x: 9, y: 26 });
     expect(libPasteCmds(target(), part(['front']), 'a slime', 0)).toMatchObject({ x: 39, y: 59 });
+  });
+
+  test('other anchors: the opened base\'s, else the kit defaults', () => {
+    const anchors = parseAnchors('Bald base. Anchors: head 39,12; hand-l 56,83; hand-r 23,83; back 39,60; tail 39,86.')!;
+    expect(anchors['hand-r']).toEqual([23, 83]);
+    expect(libPasteCmds(target(), part(['front']), 'Sword. Pin: hand-r 5,33.', 0, anchors)).toMatchObject({ x: 18, y: 50 });
+    expect(libPasteCmds(target(), part(['front']), 'Sword. Pin: hand-r 5,33.', 0)).toMatchObject({ x: 17, y: 50 });
+    expect(parseAnchors('no anchors here')).toBeNull();
+    expect(libPasteCmds(target(), part(['front']), 'Thing. Pin: knee 1,1.', 0)).toMatchObject({ x: 39, y: 59 }); // unknown anchor: centred
   });
 
   test('back goes just under body, the rest on top; a back-only part still goes under; an empty front is skipped', () => {

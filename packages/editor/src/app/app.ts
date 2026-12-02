@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, untracked, viewChild } from '@angular/core';
 import { getCel, ANCHORS, deserializeSprite, detectGrid, normalizeKeyword, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
-import { frameAt, libPasteCmds, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
+import { frameAt, KIT_ANCHORS, libPasteCmds, parseAnchors, type Anchors, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
 import { Store } from './store';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
@@ -58,6 +58,11 @@ export class App {
   constructor() {
     const store = this.store;
     store.onReset = () => this.preview.set([]);
+    store.onSnapshot = () => {
+      // shortcut: a reconnect snapshot of the same document also falls back to the kit defaults; track the loaded keyword server-side if that bites
+      this.baseAnchors = this.pendingAnchors ?? KIT_ANCHORS; // only the snapshot of our own library load keeps that base's anchors
+      this.pendingAnchors = null;
+    };
     store.onApplied = (tx) => {
       if (tx.author !== 'user') return;
       this.preview.set([]);
@@ -519,14 +524,18 @@ export class App {
     this.store.send({ type: 'library.list' }); // if the server refuses, this puts the ticked-by-the-browser checkbox back
   }
 
+  /** Anchors of the open document when it is a kit base opened from the Library tab, else the kit defaults.
+   *  Set when the server's snapshot of that load arrives (onReset), so any other load (a file, an import, Claude) resets them. */
+  private baseAnchors: Anchors = KIT_ANCHORS;
+  private pendingAnchors: Anchors | null = null;
+
   /** Pastes the selected link's sprite into new layers of the open sprite, one undo step (like paste_sprite).
-   *  A kit part ("Pin: head X,Y.") lands on the kit head anchor 39,12; anything else is centred. A "back" layer
-   *  goes under a layer named "body". */
+   *  A kit part lands on its pin's anchor; anything else is centred. A "back" layer goes under a layer named "body". */
   pasteLibSprite(): void {
     const src = this.libSprite(), target = this.store.sprite, e = this.libEntry();
     if (!src || typeof src === 'string' || !target || !e) return;
     try {
-      const { cmds, x, y } = libPasteCmds(target, src, e.description, this.frame());
+      const { cmds, x, y } = libPasteCmds(target, src, e.description, this.frame(), this.baseAnchors);
       this.store.error.set(null);
       this.submit(`paste ${e.keyword} at ${x},${y}`, cmds);
       this.openTab('editor');
@@ -546,6 +555,7 @@ export class App {
     if (this.store.history().length && !confirm('Opening replaces the sprite and clears the undo history. Continue?')) return;
     this.store.error.set(null);
     this.store.send({ type: 'load', text });
+    this.pendingAnchors = parseAnchors(this.libEntry()?.description ?? '');
     this.tab.set('editor');
   }
 

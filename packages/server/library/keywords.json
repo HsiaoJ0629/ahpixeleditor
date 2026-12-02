@@ -29,7 +29,7 @@
     },
     {
       "keyword": "chibi (kit)",
-      "description": "How to build a chibi character from parts (front view). Canvas 80x120 px; every chibi base has the same head at the same pixels and feet on row 116. All kit sprites share one 32-colour palette: 1 outline, 2-5 skin, 6-9 hair, 10-11 eyes, 12 white, 13 mouth, 14-16 top, 17-19 shorts, 20-21 shoes, 22-25 metal, 26-28 wood and leather, 29-31 accent. Steps: save any work; load a base (chibi girl (base) or chibi boy (base)); paste back pieces (a hair part's \"back\" layer) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, horns, hat, glasses, held items. A part's \"Pin: head X,Y\" means paste_sprite at x = 39 - X, y = 12 - Y (the head anchor of every base is 39,12; hand, back and tail anchors are in each base's description). Recolour with one set_palette: read the palette with get_sprite_info, put a ramp from \"skin (ramps)\" in slots 2-5 and one from \"hair (ramps)\" in 6-9."
+      "description": "Building a chibi character from parts (front view). Canvas 80x120 px; every base has the same head and feet on row 116. All kit sprites share one 32-colour palette: 1 outline, 2-5 skin, 6-9 hair, 10-11 eyes, 12 white, 13 mouth, 14-16 top, 17-19 shorts, 20-21 shoes, 22-25 metal, 26-28 wood and leather, 29-31 accent. Steps: save any work; load a base (chibi girl, chibi boy, chibi muscular or chibi heavy (base)); paste back pieces (a hair part's \"back\" layer, wings, tails) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, earrings, horns, hat, glasses, bag, held items. A part's \"Pin: <anchor> X,Y\" means paste_sprite at x = AX - X, y = AY - Y, where AX,AY is that anchor in the base's \"Anchors:\" (head is 39,12 on every base). Recolour with one set_palette: put a ramp from \"skin (ramps)\" in slots 2-5 and one from \"hair (ramps)\" in 6-9."
     },
     {
       "keyword": "chibi (turnaround)",
@@ -37,9 +37,49 @@
       "sprite": "1266bd7e-8a1e-4de0-a109-2b6541db5285.json"
     },
     {
+      "keyword": "chibi afro (hair)",
+      "description": "Chibi kit part, 50x41 px: Big round afro. Two layers: paste \"back\" below the body, \"front\" on top. Pin: head 25,7.",
+      "sprite": "22acab5d-2366-4bf9-8c4c-131b73c1a671.json"
+    },
+    {
+      "keyword": "chibi angel (wings)",
+      "description": "Chibi kit part, 78x39 px: Feathered angel wings spreading from the back, white (top colours). One layer \"back\": paste it below the body. Pin: back 38,22.",
+      "sprite": "a561e6a8-c666-489c-9052-845d1b0529d6.json"
+    },
+    {
+      "keyword": "chibi bat (wings)",
+      "description": "Chibi kit part, 74x32 px: Bat wings spreading from the back, accent colours. One layer \"back\": paste it below the body. Pin: back 36,20.",
+      "sprite": "5ff136ec-d010-47be-a713-0f486c95e66c.json"
+    },
+    {
+      "keyword": "chibi bob (hair)",
+      "description": "Chibi kit part, 45x41 px: Chin-length bob with straight bangs. Two layers: paste \"back\" below the body, \"front\" on top. Pin: head 22,4.",
+      "sprite": "0e69db78-189c-4d61-ae0c-7118817ab692.json"
+    },
+    {
       "keyword": "chibi boy (base)",
       "description": "Bald base body for chibi boys (kit), 80x120 px, about 3 heads tall, front view, standing, arms down, white tank top, grey shorts, white sneakers, layer \"body\", same head as chibi girl (base), library palette (see chibi (kit)). Paste hair and other chibi parts on it. Anchors: head 39,12; hand-l 57,84; hand-r 22,84; back 39,62; tail 39,88.",
       "sprite": "d03304fb-23b6-464e-a1e0-b054658bd809.json"
+    },
+    {
+      "keyword": "chibi braids (hair)",
+      "description": "Chibi kit part, 44x82 px: Long braids hanging at the sides, side-parted bangs. Two layers: paste \"back\" below the body, \"front\" on top. Pin: head 21,2.",
+      "sprite": "221d46dd-0c6e-4bd7-9103-006dc450d52a.json"
+    },
+    {
+      "keyword": "chibi bun (hair)",
+      "description": "Chibi kit part, 38x40 px: Hair tied up in a round bun on top of the head. Two layers: paste \"back\" below the body, \"front\" on top. Pin: head 18,8.",
+      "sprite": "33c72f95-9331-4e05-888e-c48d1840c1e8.json"
+    },
+    {
+      "keyword": "chibi buzz cut (hair)",
+      "description": "Chibi kit part, 39x18 px: Very short buzz cut, stubble over the scalp. Pin: head 19,0.",
+      "sprite": "774b5d2a-f090-404f-b959-62368e027cd0.json"
+    },
+    {
+      "keyword": "chibi cap (hat)",
+      "description": "Chibi kit part, 48x18 px: Baseball cap with a brim to the front, accent colours. Pin: head 27,3.",
+      "sprite": "c25319a4-5e69-4d8e-8f4f-0f9e475ac184.json"
     },
     {
       "keyword": "chibi cat (ears)",
@@ -47,9 +87,34 @@
       "sprite": "7cd8e22a-7958-4b3c-a8e4-ad9f41d4c36f.json"
     },
     {
+      "keyword": "chibi cat (tail)",
+      "description": "Chibi kit part, 26x33 px: Long cat tail curling up beside the body, hair colours. One layer \"back\": paste it below the body. Pin: tail -3,30.",
+      "sprite": "908ed84b-ab17-4f41-8ee9-0a421558ee88.json"
+    },
+    {
+      "keyword": "chibi demon (horns)",
+      "description": "Chibi kit part, 36x19 px: Two short curved demon horns on top of the head, accent colours (purple by default). Pin: head 17,9.",
+      "sprite": "df27631e-b289-4006-9463-2849bcae49b5.json"
+    },
+    {
+      "keyword": "chibi demon (tail)",
+      "description": "Chibi kit part, 26x23 px: Thin demon tail with a spade tip beside the body, accent colours. One layer \"back\": paste it below the body. Pin: tail -4,20.",
+      "sprite": "dab34e30-275c-4e59-9698-7c00f115ec51.json"
+    },
+    {
+      "keyword": "chibi earrings (earrings)",
+      "description": "Chibi kit part, 44x5 px: Small metal hoop earrings under both ears. Pin: head 21,-31.",
+      "sprite": "db16edad-0b8f-497b-89ad-d8b54259e1ef.json"
+    },
+    {
       "keyword": "chibi elf (ears)",
       "description": "Chibi kit part, 62x18 px: Long pointed elf ears on both sides of the head, skin colours. Pin: head 30,-14.",
       "sprite": "06c9a229-3d1a-4fd3-8339-87741cc27b1a.json"
+    },
+    {
+      "keyword": "chibi fox (ears)",
+      "description": "Chibi kit part, 44x23 px: Tall pointed fox (or wolf) ears on top of the head in the hair colours, white inner fur. Pin: head 21,12.",
+      "sprite": "09c08cb1-9f9c-41ae-8b3d-6bc04930f321.json"
     },
     {
       "keyword": "chibi girl (base)",
@@ -62,14 +127,64 @@
       "sprite": "b5dfbf28-03bd-40db-aa24-c0f1ef2a6e19.json"
     },
     {
+      "keyword": "chibi heavy (base)",
+      "description": "Bald heavy (chubby) base body for chibi characters (kit), 80x120 px, about 3 heads tall, front view, round belly, thick arms and legs, white tank top, grey shorts, white sneakers, layer \"body\", same head as chibi girl (base), library palette (see chibi (kit)). Anchors: head 39,12; hand-l 57,84; hand-r 23,84; back 39,62; tail 39,92.",
+      "sprite": "8748a672-5021-4b3d-8d16-0b1374c85724.json"
+    },
+    {
       "keyword": "chibi long (hair)",
       "description": "Chibi kit part, 60x89 px: Very long straight hair to the waist with straight bangs, two layers: paste \"back\" below the body, \"front\" on top. Pin: head 29,9.",
       "sprite": "93febd3a-3008-460b-909c-171173c2884f.json"
     },
     {
+      "keyword": "chibi muscular (base)",
+      "description": "Bald muscular base body for chibi characters (kit), 80x120 px, about 3 heads tall, front view, broad shoulders, big arms, white tank top, grey shorts, white sneakers, layer \"body\", same head as chibi girl (base), library palette (see chibi (kit)). Anchors: head 39,12; hand-l 56,83; hand-r 23,83; back 39,60; tail 39,86.",
+      "sprite": "26fbb08a-263e-4876-b1d0-c963de93e7a2.json"
+    },
+    {
+      "keyword": "chibi ponytail (hair)",
+      "description": "Chibi kit part, 44x88 px: High ponytail tied at the back of the head, bangs. Two layers: paste \"back\" below the body, \"front\" on top. Pin: head 21,9.",
+      "sprite": "1769c74b-05e9-4624-8746-a07094071f9b.json"
+    },
+    {
+      "keyword": "chibi ram (horns)",
+      "description": "Chibi kit part, 58x21 px: Thick curled ram horns on both sides of the head, wood and leather colours. Pin: head 28,-2.",
+      "sprite": "57a4a8b3-6818-41ce-a1e2-7fb5788b203c.json"
+    },
+    {
       "keyword": "chibi short (hair)",
       "description": "Chibi kit part, 47x41 px: Short messy spiky hair, two layers: paste \"back\" below the body, \"front\" on top. Pin: head 22,8.",
       "sprite": "71d1684d-02ca-48a6-8ab4-c7847768d6fc.json"
+    },
+    {
+      "keyword": "chibi shoulder bag (bag)",
+      "description": "Chibi kit part, 32x37 px: Leather shoulder bag on a strap across the chest, the bag at the right hip. Pin: back 18,7.",
+      "sprite": "621afc00-5ce7-4e16-9d0e-eda6a11424ca.json"
+    },
+    {
+      "keyword": "chibi side part (hair)",
+      "description": "Chibi kit part, 38x35 px: Short neat hair with a side part. Two layers: paste \"back\" below the body, \"front\" on top. Pin: head 19,4.",
+      "sprite": "61047515-7fe8-4894-a596-f678418dcd13.json"
+    },
+    {
+      "keyword": "chibi staff (held)",
+      "description": "Chibi kit part, 8x69 px: Long wooden staff with a gem on top, held in the right hand (viewer's left). Pin: hand-r 4,48.",
+      "sprite": "45808cf8-2d25-48a0-b3dd-c4194e5a9779.json"
+    },
+    {
+      "keyword": "chibi sword (held)",
+      "description": "Chibi kit part, 11x40 px: Sword held upright in the right hand (viewer's left), metal blade, leather grip. Pin: hand-r 5,33.",
+      "sprite": "87d2bc1c-1244-4231-9b7e-e673192d3018.json"
+    },
+    {
+      "keyword": "chibi twin tails (hair)",
+      "description": "Chibi kit part, 58x82 px: Twin tails tied high on both sides of the head, bangs. Two layers: paste \"back\" below the body, \"front\" on top. Pin: head 28,2.",
+      "sprite": "a7985aae-cd3d-4015-83fc-0bc6ddc030b8.json"
+    },
+    {
+      "keyword": "chibi witch hat (hat)",
+      "description": "Chibi kit part, 53x23 px: Pointed witch hat with a wide brim and a leather band, accent colours. Pin: head 26,12.",
+      "sprite": "2831358e-4f28-4513-8648-10bc6deb9398.json"
     },
     {
       "keyword": "curtain bangs (chibi boy hairstyle)",

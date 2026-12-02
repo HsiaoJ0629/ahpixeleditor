@@ -904,6 +904,13 @@ function pasteCmds(target: Sprite, source: Sprite, opts: {
   `chibi short (hair)`), the cut goes in the description. Making a part from a repaint: `import-generated.mjs`
   (cells at grid 8, aligned by best match), keep in-mask pixels that differ from the base, hair onto slots
   6-9 by brightness (very dark to 1), then `extract-part.mjs`. Library colours: `scripts/library-palette.json`.
+- *Phase 3.* `chibi muscular (base)` and `chibi heavy (base)` were repainted below the neck like the boy; the
+  generator drew them shorter, so the legs were lengthened in code (a mid-leg row repeated) to put the feet on
+  row 116, and the floor shadow removed. Hair from the generator except the buzz cut (3/3 seeds came out bald;
+  drawn as stubble in code). All race parts and accessories are drawn in code. Back pieces (wings, tails) are
+  one layer named `back`; held items hang from `hand-r`, wings and the bag from `back`, tails from `tail`. The
+  editor's *Paste into sprite* uses the anchors of the base last opened from the Library tab (kit defaults,
+  the girl's, until then).
 - `remap-palette.mjs <in.json> <map.json> <out.json>`: rewrites indexes into library slots (map written by
   hand or by Claude: old index to slot) and drops unused colours.
 - `extract-part.mjs <base.json> <edited.json> <out.json>`: pixels that differ from the base; those where the

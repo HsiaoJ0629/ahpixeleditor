@@ -29,6 +29,8 @@ export class Store {
   /** Called after a transaction is fully applied locally (used to clear previews, select new layers). */
   onApplied: (tx: Transaction) => void = () => {};
   onReset: () => void = () => {};
+  /** Called when a snapshot replaces the whole document (a load, a new sprite, a reconnect). */
+  onSnapshot: () => void = () => {};
 
   private ws: WebSocket | null = null;
   private app: App | null = null; // app mode (embedded in Claude): polls editor_sync instead of using a WebSocket
@@ -139,6 +141,7 @@ export class Store {
     this.canRedo.set(state.canRedo);
     this.selection.set(state.selection ?? null);
     this.onReset();
+    this.onSnapshot();
     this.tick.update((n) => n + 1);
   }
 
