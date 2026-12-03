@@ -420,7 +420,7 @@ describe('MCP tools', () => {
     expect(await text({ idea: 'castle' })).not.toMatch(/Reference image/);
     expect(await text({ idea: 'castle' })).toMatch(/Prompts for an image model/);
     expect(t).toMatch(/Stable Diffusion and SDXL.*first 75/s);
-    expect(t).toMatch(/import_pixel_art \(cleanup true\)/);
+    expect(t).toMatch(/import_pixel_art\s+\(cleanup true\)/);
     expect(await text({ idea: 'girl in a bali outfit' })).toMatch(/link each keyword/);
     expect(await text({ idea: 'knight', reference: 'C:/ref/chibi.png' })).toMatch(/Reference image: C:\/ref\/chibi\.png/);
   });
@@ -924,5 +924,24 @@ describe('keyword library', () => {
       expect(t).toContain('link_keyword');
     }
     expect(await get('pixel_art_from_idea', { idea: 'girl', reference: 'bali outfit: C:/ref/b.png' })).toContain('save these pairs');
+  });
+  test('prompts make references optional and carry the hand-drawing rules; the idea prompt states the limits; kit links say to redraw base clothes', async () => {
+    const { client } = await setup();
+    const get = async (name: string, args: Record<string, string>) =>
+      ((await client.getPrompt({ name, arguments: args })).messages[0].content as { text: string }).text;
+    const idea = await get('pixel_art_from_idea', { idea: 'castle' });
+    for (const t of [idea, await get('pixel_art_from_image', { image: 'C:/a.png' })]) {
+      expect(t).toContain('References are optional');
+      expect(t).toContain('inspiration for the look, not a template to copy');
+      expect(t).toContain('Drawing by hand:');
+      expect(t).toMatch(/front-view character's head, face, eyes and body[\s\S]*mirror it in code/);
+      expect(t).toMatch(/at least 3 px thick/);
+      expect(t).not.toContain('draw_regions');
+    }
+    expect(idea).toMatch(/hand-drawn pixels will look simpler than Gemini or OpenAI images/);
+    const kw = JSON.parse(await readFile(fileURLToPath(new URL('../library/keywords.json', import.meta.url)), 'utf8')) as { links: { keyword: string; description: string }[] };
+    for (const k of ['chibi (kit)', 'normal (kit)']) {
+      expect(kw.links.find((l) => l.keyword === k)?.description).toMatch(/Redraw base clothes the outfit covers.*in the parts' style/);
+    }
   });
 });

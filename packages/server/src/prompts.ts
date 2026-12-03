@@ -29,6 +29,9 @@ const GENERATOR_TIPS = `Prompts for an image model (to edit a picture or make a 
 /** Link each keyword of the request to a concrete picture, and ask instead of guessing. Shared by both prompts. */
 const KEYWORDS_STEP = `Before drawing, link each keyword of the request (outfit, style, place, creature, era, game genre)
 to a concrete picture: what it looks like (garments and cuts, materials, colours, patterns, accessories, shapes).
+- References are optional. Use a kit or a library sprite only when the request fits it (a kit character, a
+  keyword that names a link) or the user asks for it; otherwise draw freely and treat matching links as
+  inspiration for the look, not a template to copy.
 - Look it up first: call list_keywords with the request (or with each keyword). A saved link is the user's own
   earlier answer: use its description, and look at its image if it has one.
 - The user's own links show their taste: call list_keywords with mine true once and look at a few of their
@@ -47,6 +50,21 @@ to a concrete picture: what it looks like (garments and cuts, materials, colours
   reading in brackets when the word has several, e.g. "bali outfit (resort)"), the concrete description, the
   image path if they gave one, and for an approved result a sprite link (save it, then pass that .json path as
   sprite). Save only if they agree; the library stays on this computer.`;
+
+/** How to draw by hand, so the sprite does not come out flat or lopsided. Shared by both prompts. */
+const HAND_DRAWING = `Drawing by hand:
+- Method by size: up to about 40 px a text grid (draw_pixel_map) is fine; bigger, build it with a throwaway
+  script (shapes, zones, rules) instead of typed rows.
+- Mirror whatever is symmetric: a front-view character's head, face, eyes and body, items, icons. Draw the
+  lit half, mirror it in code (faster, and hand-typed rows drift), then add what differs between the sides
+  (hair parting, a held item, a turned pose) and keep the light coming from one side.
+- Each material gets a ramp of 3-5 shades, hue-shifted (shadows cooler, highlights warmer). Its own darkest shade
+  is the outline, unless the style asks for a dark outline. Effects, ground and sky get no outline. Shiny materials
+  (metal, glass, gems) get a specular highlight on the lit side. Draw curves as even pixel steps.
+- Shade each part by its form, not with one even gradient across it (that gives diagonal bands). No large flat fills.
+- Main parts (limbs, handles, blades) are at least 3 px thick; thinner ones turn into outline only. 1 px details
+  (a strap, a straw, a nose dot) are fine.
+- render_preview after each big step. Make one or two fix passes, then stop: more redraws are not better.`;
 
 /**
  * The skill-like fallback for importing an image: Claude recreates it with the normal drawing tools,
@@ -104,6 +122,9 @@ ${KEYWORDS_STEP}
      details (a straw, a strap) in their colour, then draw it with draw_pixel_map. Say that the layout is
      traced from the reference;
    - otherwise (an error, or the style asks for another size or look) continue below.
+
+${HAND_DRAWING}
+
 2. Decide from the style: sprite width and height (at most 256; small sprites read best at 16-64),
    the number of colours, outline (none / dark / coloured), shading (flat, 2-3 tones, dithering) and
    whether the background should be transparent. If the style does not say, choose what suits the image
@@ -146,11 +167,11 @@ ${style?.trim() ? `My wishes (these win over anything you add): ${style.trim()}`
 
 ${KEYWORDS_STEP}
 
-For a character or a detailed illustration, an image model beats drawing by hand by a wide margin (a hand-
-drawn office lady was stiff and plain next to one generated from the same words): offer that route first and
-say that drawing by hand will look simpler. If one is available (you can run it, or the user can), write its
-prompt (see the end), then import the result with import_pixel_art (cleanup true) and clean it up as in step 4. Draw by hand when the user prefers, or for small sprites,
-tiles, icons and animations, where hand-placed pixels are cleaner.
+Limits: hand-drawn pixels will look simpler than Gemini or OpenAI images, which come from image models. For a
+detailed character or illustration, offer the image-model route and import first: if one is available
+(you can run it, or the user can), write its prompt (see the end), then import the result with import_pixel_art
+(cleanup true) and clean it up as in step 4. Drawing by hand suits icons, items, tiles, animations, effects and simple sprites up to
+about 48 px, or when the user prefers it.
 ${reference?.trim() ? `Reference image: ${reference.trim()}
 If it links keywords to images ("keyword: path; ..."), use each image only for its keyword (its look, not its whole picture).
 Offer to save these pairs with link_keyword (keyword, what the image shows for it, the image path); save only if the user agrees.
@@ -191,18 +212,17 @@ copy the reference's own character or scene.
      evenly (for a farm: a house with a smoking chimney, varied crop beds with a scarecrow, a fenced pen with
      animals, a barn and silo, a well, barrels, crates and a cart, a pond with a small bridge, a farmer and a dog).
      Include signs of life: animals, a figure, smoke, ripples, flowers;
-   - palette: 16-32 colours in ramps of 3-5 shades (hue-shift: shadows cooler, highlights warmer; one or two
+   - palette: 16-32 colours (ramps as in "Drawing by hand"; one or two
      saturated accents such as a red roof or an autumn tree), index 0 is transparent; shading (flat, cel, dithering).
    Show the brief as a short list before drawing, then go on without waiting.
-2. Plan the pixels before drawing. For anything bigger than an icon, a small throwaway script outside this
+2. Plan the pixels before drawing. From about 40 px up, a small throwaway script outside this
    project helps: draw a rough zone map first (paths, fields, buildings, water, tree border), then reusable
    stamps (a tree, a crop, a crate) placed with small variations, and print the rows per layer. Craft rules:
    - surfaces get texture in repeated clusters, not random noise: roof tiles, wood planks, stone, crop rows,
      grass tufts, leaf clusters;
    - tree canopies are a few overlapping round clumps with 3-4 shades (dark base, mid, a lit top on the light
      side), a few stray leaf pixels at the edge, trunk and roots below; vary size, shape and species;
-   - objects get a selective outline (a darker shade of their own colour, not black) unless the style asks for
-     a dark outline, as anime chibi does below; ground and sky get none;
+   - ground and sky get no outline;
    - a cast shadow only for things standing on the ground: thin (1-2 rows, narrower than the object) and on the
      side away from the light. Icons, floating items and effects get no shadow (it reads as an underline);
    - silhouettes taper cleanly: a pine narrows evenly to its tip, a notch near the top reads as a cross;
@@ -242,6 +262,8 @@ copy the reference's own character or scene.
    one of the two), breaks in the outline, smeared eyes (redraw them cleanly), and thin parts that vanished
    (thicken a sword or staff to 3-5 px). Fix them with draw_pixels or draw_pixel_map, check again, and say
    briefly what you changed.
+
+${HAND_DRAWING}
 
 ${GENERATOR_TIPS}`,
       },

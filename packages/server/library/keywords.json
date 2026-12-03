@@ -39,7 +39,7 @@
     },
     {
       "keyword": "chibi (kit)",
-      "description": "Building a chibi character from parts (front view). Canvas 80x120 px; every base has the same head and feet on row 116. All kit sprites share one 32-colour palette: 1 outline, 2-5 skin, 6-9 hair, 10-11 eyes, 12 white, 13 mouth, 14-16 top, 17-19 shorts, 20-21 shoes, 22-25 metal, 26-28 wood and leather, 29-31 accent. Steps: save any work; load a base (chibi girl, chibi boy, chibi muscular or chibi heavy (base)); paste back pieces (a hair part's \"back\" layer, wings, tails) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, earrings, horns, hat, glasses, bag, held items. A part's \"Pin: <anchor> X,Y\" means paste_sprite at x = AX - X, y = AY - Y, where AX,AY is that anchor in the base's \"Anchors:\" (head is 39,12 on every base). Recolour with one set_palette: put a ramp from \"skin (ramps)\" in slots 2-5 and one from \"hair (ramps)\" in 6-9."
+      "description": "Chibi character from parts (front view). Canvas 80x120 px; all bases share head and feet (row 116). All kit sprites share one 32-colour palette: 1 outline, 2-5 skin, 6-9 hair, 10-11 eyes, 12 white, 13 mouth, 14-16 top, 17-19 shorts, 20-21 shoes, 22-25 metal, 26-28 wood and leather, 29-31 accent. Steps: save work; load a base (chibi girl, boy, muscular or heavy (base)); paste back parts (a hair part's \"back\" layer, wings, tails) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, earrings, horns, hat, glasses, bag, held items. Part \"Pin: <anchor> X,Y\": paste_sprite at x = AX - X, y = AY - Y (AX,AY = that anchor in the base's \"Anchors:\"; head is 39,12 on every base). Recolour with one set_palette: a ramp from \"skin (ramps)\" in slots 2-5 and one from \"hair (ramps)\" in 6-9. Redraw base clothes the outfit covers (tank, shorts, shoes), in the parts' style (or repaint with an image model)."
     },
     {
       "keyword": "chibi (turnaround)",
@@ -138,7 +138,7 @@
     },
     {
       "keyword": "chibi heavy (base)",
-      "description": "Bald heavy (chubby) base body for chibi characters (kit), 80x120 px, about 3 heads tall, front view, round belly, thick arms and legs, white tank top, grey shorts, white sneakers, layer \"body\", same head as chibi girl (base), library palette (see chibi (kit)). Anchors: head 39,12; hand-l 57,84; hand-r 23,84; back 39,62; tail 39,92.",
+      "description": "Bald heavy (chubby) base body for chibi characters (kit), 80x120 px, about 3 heads tall, front view, round belly, thick arms and legs, white tank top, grey shorts, white sneakers, layer \"body\", same head as chibi girl (base), library palette (see chibi (kit)). Anchors: head 39,12; hand-l 56,84; hand-r 23,84; back 39,62; tail 39,92.",
       "sprite": "8748a672-5021-4b3d-8d16-0b1374c85724.json"
     },
     {
@@ -267,7 +267,7 @@
     },
     {
       "keyword": "man (normal base)",
-      "description": "Bald base body for adult men, normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, broad shoulders, white tank top, grey shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 48,74; hand-r 13,74; back 31,44; tail 31,76.",
+      "description": "Bald base body for adult men, normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, broad shoulders, white tank top, grey shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 50,74; hand-r 13,74; back 31,44; tail 31,76.",
       "sprite": "c2a83395-6cdc-4e0e-a1e4-80d384b9da0e.json"
     },
     {
@@ -287,7 +287,7 @@
     },
     {
       "keyword": "normal (kit)",
-      "description": "Building an adult character with normal proportions from parts (front view). Canvas 64x128 px; every base (woman, man, tall, muscular, heavy (normal base)) has the same head and feet on row 126. Same 32-colour palette and slots as chibi (kit). Steps: save any work; load a base; paste back pieces (a hair part's \"back\" layer) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, horns, hat, glasses, held items. A part's \"Pin: <anchor> X,Y\" means paste_sprite at x = AX - X, y = AY - Y, where AX,AY is that anchor in the base's \"Anchors:\" (head is 31,12 on every base). Items with no part (a bow, a shield) are drawn by hand at the hand anchors. Recolour with one set_palette: a ramp from \"skin (ramps)\" in slots 2-5, one from \"hair (ramps)\" in 6-9."
+      "description": "Adult character with normal proportions from parts (front view). Canvas 64x128 px; every base (woman, man, tall, muscular, heavy (normal base)) has the same head and feet on row 126. Same 32-colour palette and slots as chibi (kit). Steps: save work; load a base; paste back pieces (a hair part's \"back\" layer) with below set to \"body\"; add_layer for the outfit and draw it, reading the body with get_pixels; then paste front parts in this order: hair \"front\", ears, horns, hat, glasses, held items. A part's \"Pin: <anchor> X,Y\" means paste_sprite at x = AX - X, y = AY - Y (AX,AY = that anchor in the base's \"Anchors:\"; head is 31,12 on every base). Items with no part (a bow, a shield) are drawn by hand at the hand anchors. Recolour with one set_palette: a ramp from \"skin (ramps)\" in slots 2-5, one from \"hair (ramps)\" in 6-9. Redraw base clothes the outfit covers (tank top, shorts, sneakers), in the parts' style (or repaint it with an image model)."
     },
     {
       "keyword": "pixie cut (chibi girl hairstyle)",
@@ -350,7 +350,7 @@
     },
     {
       "keyword": "tall (normal base)",
-      "description": "Bald tall, lanky base body (long legs, high waist), normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, hands in the pockets, white tank top, black shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 45,61; hand-r 19,61; back 31,42; tail 31,67.",
+      "description": "Bald tall, lanky base body (long legs, high waist), normal adult proportions (kit), 64x128 px, about 7 heads tall, front view, standing, hands in the pockets, white tank top, black shorts, white sneakers, layer \"body\", same head as every normal base, library palette (see normal (kit)). Anchors: head 31,12; hand-l 44,61; hand-r 19,61; back 31,42; tail 31,67.",
       "sprite": "7842e9c6-a4f2-45f1-8d5e-3c64fbb424e8.json"
     },
     {

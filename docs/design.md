@@ -233,7 +233,11 @@ Common rules
 | `link_keyword(keyword, description, image?)` | no | (none) | Keyword library on disk, not the document; no transaction (decision 24, §11). |
 | `unlink_keyword(keyword)` | no | (none) | Same. |
 | `list_keywords(query?)` | no | (none) | Forgiving keyword match (§11). |
-| `paste_sprite(path, x?, y?, layer?, below?, frame?)` | yes | (none; nearest is pasting a cel) | Adds a saved sprite's layers as new layers, pixels keep their palette indexes (decision 26, §12). |
+| `paste_sprite(path, x?, y?, layer?, below?, frame?)` | yes | (none; nearest is pasting a cel) | Adds a saved sprite's layers as new layers, pixels keep their palette indexes (decision 26, §12). Planned, not scheduled: `allFrames` (decision 28). |
+| `draw_regions(regions, light?, outline?, outlineIndex?, mirror?, details?, layer?, frame?)` | yes | (none) | Shaded, outlined shapes from a region spec in one `setPixels`; AI-area clipped (decision 31, §13). Planned: 0.6.0 Phase 1, not built yet. |
+
+Planned, not scheduled (decision 28): `walk_cycle(hip, knee, legs, duration?)`, one-frame front-view character
+to a 4-frame walk, refused while an AI area is set (§12).
 
 Not mirrored (on purpose): brushes, inks, selections, tags, slices, tilesets, `app.transaction`
 (every tool call already is one), `redo` (not asked for; the user has redo in the editor).
@@ -497,7 +501,7 @@ type ClientMsg =
       as much as a base).
     - *Generated full bodies are not the kit.* The full-body chibi bases made one per hairstyle are source
       material: the canonical bodies are picked from them and made bald, the rest are not shipped.
-    - *Front view only* in 0.5.0; back and side views of parts are later work.
+    - *Front view only* in 0.5.0; side and back views and walk cycles are planned, not scheduled (decision 28).
 27. **Library tab, and the library as the user's taste (0.5.0, before the kits):** users manage the keyword
     library themselves in an editor tab instead of only through Claude. Details in §11 "Library tab".
     - *Same library, same rules.* The tab uses the server's `KeywordLibrary` through new `library.*`
@@ -515,6 +519,77 @@ type ClientMsg =
       palettes, outlines, proportions). `list_keywords` gets `mine` (only the user's links), and the keyword
       step of the prompts tells Claude to look at them before drawing and follow their style unless the
       request says otherwise. No new tool.
+28. **Walk cycles, turnarounds and two library fixes (planned, not scheduled; not part of 0.6.0):** details
+    in §11 "Writes" and §12 "Walk cycle", "Turnaround" and "Size budget". Nothing here is built yet; it stays as
+    the plan for when the ROADMAP schedules it.
+    - *A walk is made from the finished character, not stored.* Storing walk frames in the library would
+      multiply every base by four (a chibi base is 13 KB a frame) and every part would need a per-frame offset
+      and one paste per frame. Instead a new tool, `walk_cycle`, turns a finished one-frame front-view
+      character (base, parts, outfit, all layers) into a 4-frame walk in one transaction, by moving rows of
+      pixels: the body bobs 1 px and one leg lifts. Everything outside the legs moves together, so hair, ears
+      and held items follow the head with no extra data. Each base only records where its legs are
+      (`Walk:` phrase). Rule for Claude: make the walk last; to add a part afterwards, undo the walk.
+      Front view only; a side walk needs real leg poses and is later work.
+    - *Views are frames.* A turnaround base is one sprite with 3 frames (front, side, back) and the head at
+      the same pixels in all three, so a head part with the same 3 frames pastes onto all views in one call
+      (`paste_sprite` `allFrames`: source frame i goes to target frame i) and `export_sprite_sheet` is the
+      turnaround sheet. Depth layers stay `back`/`front` in every view (in the back view everything of the
+      hair is in `front`). Separate links per view were rejected: they would double the family catalogue
+      past the 50-result cap. Single-frame front bases stay as they are for still pictures.
+    - *Only head parts get views.* The head is identical in every view and body, so one pin fits all frames.
+      Hands, back and tail move differently per view and per body; one paste offset cannot fit them, so
+      tails, wings, bags and held items stay front-only and Claude draws them in the other views.
+    - *The chibi catalogue is cut at 50 (open).* `list_keywords("chibi")` matches 54 links, so 4 of the 22 older
+      full-body `(chibi … hairstyle)` references drop out. Options: retire those references (174 KB, kit hair
+      replaces most of them) or raise the cap. Not decided; the user chose to keep every built-in reference in
+      0.6.0 (decision 30).
+    - *Budget grows, measured honestly.* Turnaround bases and 3-frame parts do not fit 1 MiB / 32 KB per file
+      (save files are base64 of raw indexes). Limits become 2 MiB in total and 64 KB per file; the npm package
+      is gzipped, where kit sprites shrink about 7x, so the download grows by roughly 150 KB.
+    - *Two servers, one user library.* Each server queued only its own writes, so two sessions could lose a
+      link (both read, both write). Every change will hold a lock file next to `keywords.json` for its read
+      and write. No new dependency.
+29. **Editor drawing tools and layout (0.6.0):** the browser editor gets the tools and look people expect from
+    a pixel editor, built on what exists (pencil, eraser, fill, picker, AI-area select, zoom, pan, layers,
+    frames, Library tab). Details in §7 "Tools" and "Layout and look".
+    - *Same rules as every user edit.* Every tool sends core commands to the server (decision 10); one drag =
+      one transaction = one undo step; drags hold the user lock like pencil strokes. Shapes and brushes become
+      one `setPixels` computed in the editor (`logic.ts`), so no new command and no core change.
+      The AI area still limits only the AI.
+    - *One shortcut table.* The key handler and the visible shortcut list read the same table in `logic.ts`, so
+      they cannot drift apart; a test checks that no key is used twice.
+    - *Look first, then build.* The layout is redesigned from a static mockup the user approves (screenshots),
+      not designed in code. Themes are CSS variables (dark and light; the system setting by default, a toggle
+      kept in `localStorage`). Icons are pixel-art SVGs drawn by us, so there is no icon dependency or notice;
+      no web font (system fonts).
+    - *View-only extras stay view-only.* Thumbnails, theme, tool, brush size and panel state are editor state,
+      never sent to the server or saved in the document.
+30. **References are optional (0.6.0):** a big library must not narrow what Claude draws. The prompts and the
+    library tool descriptions say: use a kit or a library sprite when the request fits it (a kit character, a
+    keyword that names a link) or the user asks for it; otherwise draw freely and treat matching links as
+    inspiration for the look, not a template to copy. The user's own links still show their taste (decision 27).
+    No built-in reference is removed and there is no switch for built-ins; the Library tab's per-link disable
+    (decision 27) stays the way to hide one.
+    - The same change adds a shared `HAND_DRAWING` block to both prompts: pick the method by size (a text grid up
+      to about 40 px, a throwaway script above), mirror symmetric subjects in code, give each material its own
+      hue-shifted ramp and outline it in its darkest shade, shade by form not by one gradient, keep main parts at
+      least 3 px thick, and stop after one or two fix passes. Evidence: our 2026-12-03 test and PixelBench (arXiv
+      2611.20628: programs beat typed pixels from 64 px up; flat fills and unreadable shapes fail most).
+    - A plain limits line: hand-drawn pixels look simpler than pictures from image models (Gemini, OpenAI); for a
+      detailed character or illustration Claude offers the image-model route and the import first.
+31. **`draw_regions`: shaded shapes in one call (0.6.0):** from about 48 px up, typed pixel rows drift and flat
+    fills look poor (our 2026-12-03 test; PixelBench, arXiv 2611.20628, found programs beat typed pixels from 64 px).
+    Claude describes a sprite as regions (shapes plus a ramp of existing palette indexes), and core computes the
+    shading, selective outline, optional mirror and final details, like `resolvePixels`. Details in §13.
+    - *One call, one undo step:* the result is one `setPixels` on a target layer/frame, `author: 'ai'`, clipped to
+      the AI area, waiting for the user lock. It only paints where regions are; nothing else is erased.
+    - *Indexes, not hex:* palette changes are refused while an AI area is set, so ramps name existing palette
+      slots; Claude sets the palette first with `set_palette` when it needs new colours.
+    - *Shade by form, not by box:* each pixel's shade comes from its distance to the region's lit edge and far
+      edge, stepped into the ramp. One even gradient across a region's box (the prototype) gives diagonal bands.
+    - *Mirror the shapes, not the pixels:* the region map is mirrored before shading, so the light stays on one
+      side. Details are not mirrored (a face may be asymmetric).
+    - *The pure function lives in core* so it is tested without a server. The server only checks input and applies it.
 
 ## 7. Editor (`packages/editor`)
 
@@ -531,7 +606,54 @@ type ClientMsg =
   `setPixels` with each pixel once. The stroke shows as a preview overlay until the server echoes it
   (or an `error` clears it). `lock`/`unlock` wrap pencil/eraser strokes only.
 - The editor's selected layer/frame is its own, separate from the AI's current layer/frame. Picker
-  reads the selected layer's cel. Zoom ×16, smaller so the canvas stays ≤ 1024 px.
+  reads the selected layer's cel (until 0.6.0; then the visible pixel, see "Tools"). Zoom ×16, smaller so the canvas stays ≤ 1024 px.
+
+**Tools (0.6.0, decision 29).** One table in `logic.ts` (`SHORTCUTS: { keys: string; action: string; tool?: Tool }[]`)
+drives both the key handler and the shortcut list (a dialog opened with `?` or the header's `?` button).
+
+| Tool | Key | Behaviour |
+|------|-----|-----------|
+| Pencil | B | as today, stamped with the brush |
+| Eraser | E | as today (index 0), stamped with the brush |
+| Line | L | drag from start to end; Shift snaps to 0°, 45° or 90° |
+| Rectangle | R | drag corner to corner; outline or filled; Shift makes a square |
+| Ellipse | O | drag the bounding box; outline or filled; Shift makes a circle |
+| Fill | G | as today (contiguous, current layer); ignores the brush |
+| Picker | I | picks the topmost visible non-transparent pixel of the current frame (0 if none) |
+| Select AI area | M | as today |
+
+- *Brush:* a square of 1..8 px (`[` and `]`, and a number box in the tool options bar), anchored at its top-left
+  cell for even sizes. Shapes stamp their outline with it.
+- *Filled:* a toggle in the tool options bar, `F` flips it; rectangle and ellipse only.
+- *Alt held* with any drawing tool: click picks a colour instead (the picker), the tool stays.
+- *Drags:* a shape previews as an overlay (like a stroke), holds `lock` from pointer down, and on release sends one
+  `setPixels` with each pixel once, points off the canvas dropped; `Esc` during a drag cancels it (nothing sent,
+  unlock). A locked layer shows the existing error and starts nothing. A one-cell drag is one brush stamp.
+- *Colour:* the current colour is shown large with its index and hex; a hex box and the existing colour input
+  edit the slot (`setPaletteColor`); "+" appends the current colour as a new slot (`setPalette`, at most 256).
+- Pure helpers in `logic.ts`, tested with vitest: `stamp(points, size)`, `linePoints(a, b, snap)`,
+  `rectPoints(a, b, filled, square)`, `ellipsePoints(a, b, filled, circle)` (our own midpoint-style rasteriser;
+  symmetric, no gaps, 1- and 2-pixel boxes give 1 and 2 pixels), `pickVisible(sprite, frame, x, y)`.
+- Other keys stay: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, `+` `-` `0` (and with Ctrl), Space to pan, `Esc` clears the AI
+  area. Keys are ignored while typing in an input, as today.
+
+**Layout and look (0.6.0, decision 29).** Built after the user approves a static mockup (screenshots of dark and
+light, wide and narrow). Starting proposal for the mockup:
+- Header: name, Editor/Library tabs, connection status, a *File* menu (Open, Save, Import pixel art, Export
+  .aseprite, Export sheet), undo/redo/revert-AI as icon buttons, zoom group, theme toggle, `?`.
+- Left: vertical tool bar of icon buttons; above the stage a tool options bar (brush size, filled, the current
+  tool's hints).
+- Right panel: colour (current colour, palette), layers with thumbnails, then collapsible *Canvas* and *History*.
+- Below the stage: a timeline strip with frame thumbnails, play, onion skin, frame duration, add frame.
+- Narrow screens: under about 900 px the right panel becomes a drawer opened from the header; under about 600 px
+  the tool bar moves to a bottom bar. Touch: two-finger drag pans, pinch zooms (view-only). The embedded MCP App
+  (§10) uses the same layout in its small frame.
+- Thumbnails: a layer's cel in the selected frame, and each frame's composite, at most 32 px per side on a
+  checkerboard; redrawn at most 4 times a second and once when AI playback ends, never per revealed pixel.
+- Theme: every colour is a CSS variable (the hard-coded greys move into variables); a light set next to the
+  dark one; the system setting by default, the toggle stored in `localStorage`. A 4 px spacing scale.
+- Icons: pixel-art SVGs on a 16x16 grid drawn by us (`shape-rendering: crispEdges`), replacing the emoji
+  (👁 🔒 ✎ 🗑); every icon button keeps an `aria-label` and a title with its shortcut. System fonts only.
 
 ## 8. `.aseprite` export (`core/src/aseprite.ts`)
 
@@ -730,6 +852,13 @@ bytes are copied unchanged to `sprites/<randomUUID>.json`. Same rules as images:
 **Writes.** One change at a time (a promise queue inside the library). Order: copy the new image and sprite,
 write `keywords.json.tmp`, rename it over `keywords.json`, then delete the replaced or unlinked
 image and sprite. A crash leaves the old file or the new one, never half of one; at worst an orphan image.
+Across processes (decision 28, planned, not scheduled; today the comment in `write` marks this as a known
+limit; two Claude sessions on different ports share one library): every change
+(link, rename, unlink, enable) holds `<dir>/keywords.json.lock` from its read to its rename. Taking it is
+creating the file exclusively (`open` with `wx`); if it exists, retry every 25 ms for up to 5 s, then fail
+with "the keyword library is busy (another ahpixeleditor is changing it); try again". A lock older than 10 s
+was left by a crashed process and is removed. Released in `finally`. Reads take no lock (the rename is
+atomic). `shortcut: two waiters that find the same stale lock at the same moment can both get in; only after a crash, accepted.`
 
 **Reading.** Missing file or folder: an empty library. Invalid JSON or a wrong shape: the file is
 renamed to `keywords.corrupt-<ms>.json` (kept for the user), a line goes to stderr, the library
@@ -921,14 +1050,115 @@ function pasteCmds(target: Sprite, source: Sprite, opts: {
   word in the request and nobody writes "normal"; `list_keywords("normal")` is still the catalogue. The cost: a chibi
   request with "muscular" or "cat" also lists the normal part; Claude picks by family. `humanoid (base)` is removed.
   The editor's *Paste into sprite* defaults to the woman's anchors on a 64x128 canvas, the chibi girl's otherwise.
+- *Symmetric bases (0.6.0).* Generated bodies come out slightly lopsided (eyes, jaw, shoulders), and every
+  character built on them inherits it. Every front-view base is now mirror-symmetric: its left (lit) half copied
+  onto the right about the canvas centre, `hand-l` the mirror of `hand-r`. A library test keeps it that way. The
+  long-hair parts' `back` layers also fill the gap behind the neck on every base of their family.
 - `remap-palette.mjs <in.json> <map.json> <out.json>`: rewrites indexes into library slots (map written by
   hand or by Claude: old index to slot) and drops unused colours.
 - `extract-part.mjs <base.json> <edited.json> <out.json>`: pixels that differ from the base; those where the
   base is transparent go to layer `back`, the rest to `front`; cropped to their bounding box; prints the
   pin for the description.
 
+**Walk cycle** (decision 28, planned, not scheduled). `walk_cycle(hip, knee, legs, duration = 150)`, one transaction,
+waits for the user lock, refused while an AI area is set ("walk_cycle changes whole frames; clear the
+selection first"). Each base description has `Walk: hip H; knee K; legs A-B C-D.`: `hip` is the first row
+where the two legs are apart, `knee` the first row that rises when a leg lifts, `A-B` the columns of the leg
+on the viewer's left, `C-D` the other leg. Claude copies them into the call (`legs: [A, B, C, D]`).
+- Input: the sprite has exactly one frame; `0 < hip < knee <= height - 3`; `0 <= A <= B < C <= D < width`.
+- Result: frames 0 and 2 are the original (legs together); frame 1 lifts the viewer's-left leg, frame 3 the
+  other; all four last `duration` ms. In frames 1 and 3, per unlocked layer, starting from frame 0:
+  every pixel outside the two leg boxes (rows >= hip, columns A-B and C-D) moves up 1 px (the bob);
+  inside the lifted leg's box, rows >= knee move up 2 px (shorter leg, raised foot) and the 2 rows they
+  leave at the bottom are cleared; row hip of both legs is also copied 1 row up so the legs stay joined
+  to the raised body. The cels only get the pixels that differ (index 0 erases).
+- Locked layers are copied unchanged (a background stays still). Hidden layers move like any other.
+- Commands: `setFrameDuration 0`, three `addFrame {copy: true}`, then `setPixels` for frames 1 and 3.
+
+```ts
+// core/src/walk.ts (pure), exported from index.ts
+function walkCmds(sprite: Sprite, o: { hip: number; knee: number; legs: [number, number, number, number]; duration: number }): Cmd[]; // throws on bad input
+```
+
+**Turnaround** (decision 28, planned, not scheduled). `<family words> (turnaround base)` / `<words> (normal turnaround base)`:
+3 frames, 0 = front (pixel-identical to the one-frame base of the same body), 1 = side (facing the viewer's
+right), 2 = back; 300 ms each; same canvas, the same head anchor pixel and feet row in all frames and all
+bodies of the family; `Anchors:` are frame 0's. Made like the front bases: one side and one back body
+generated (text-to-image or masked repaint, SDXL base 1.0 + pixel-art-xl), made bald in code, aligned on the
+head anchor and feet row, remapped; the other bodies repainted below the neck. Head parts (hair, ears, horns,
+hats, glasses, earrings) get the same 3 frames, aligned to that base, with the same pin; a frame where the part
+is not seen (glasses from the back) is empty. In the back view all hair is in the `front` layer. Body parts
+(tails, wings, bag, held items) stay one frame. Text-only links `walk (kit)` and `turnaround (kit)` explain
+both workflows (the family kit texts are near their 1000-character limit and only point to them).
+
+`paste_sprite` / `pasteCmds` `allFrames: true`: source frame i goes into target frame i on the same new layers;
+both sprites need the same number of frames (error "allFrames needs the same number of frames: the pasted
+sprite has <s>, this sprite has <t>"); `frame` with `allFrames` is an error; a layer empty in every frame adds
+nothing; "nothing to paste" only when every frame is empty. Without it, frame 0 is pasted as before. The
+Library tab's *Paste into sprite* uses all frames when the part has more than one and the same count as the
+sprite, else frame 0 into the current frame.
+
 **Size budget** (test): every file under `packages/server/library/` together at most 1 MiB, each sprite
-file at most 32 KB, kit sprites use exactly the library palette and at most 2 layers. Estimate for 0.5.0:
+file at most 32 KB, kit sprites use exactly the library palette and at most 2 layers. Planned with decision 28
+(not scheduled): 2 MiB in total and 64 KB per file; one frame per kit sprite except turnaround bases (exactly 3)
+and head parts (1 or 3). Estimate for that: today's library about 500 KB raw (about 330 KB if the old
+hairstyle references were retired), turnaround bases about 330 KB (9 bodies x 3 frames), head parts with views
+about +300 KB: about 1.1 MB raw, about 160 KB gzipped. Estimate for 0.5.0:
 4 chibi bodies on an about 80x120 canvas about 14 KB each, 10 hairstyles about 6 KB each, about 15 small
 parts about 1-2 KB each: about 140 KB for the chibi kit; the `normal` family about 70 KB; the whole
 library about 300 KB (gzip in the npm package roughly a third of that).
+
+---
+
+## 13. Region drawing (`draw_regions`, decision 31)
+
+```ts
+// core/src/regions.ts (pure), exported from index.ts
+type Shape =
+  | { type: 'ellipse'; cx: number; cy: number; rx: number; ry: number }   // pixel (x, y) is in when its centre is inside
+  | { type: 'rect'; x: number; y: number; w: number; h: number }
+  | { type: 'polygon'; points: [number, number][] }                       // 3..64 points, even-odd fill at pixel centres
+  | { type: 'stroke'; points: [number, number][]; width: number };        // thick polyline, 2..64 points, width 1..32
+interface Region {
+  ramp: number[];      // 1..8 palette indexes, darkest first; each 1..palette length - 1
+  shapes: Shape[];     // their union
+  shine?: boolean;     // a small highlight in the lightest shade near the lit edge
+  flat?: boolean;      // no shading: the middle shade
+  noOutline?: boolean; // no line on this region's edges (glows, soft cloth)
+}
+interface RegionsSpec {
+  regions: Region[];                                   // 1..32, paint order: a later region is in front
+  light?: 'top-left' | 'top' | 'top-right' | 'left' | 'right';   // default 'top-left'
+  outline?: 'selective' | 'dark' | 'none';             // default 'selective'
+  outlineIndex?: number;                               // required for 'dark'; for 'selective' it replaces the silhouette colour
+  mirror?: { axis: 'vertical' | 'horizontal'; at: number }; // at = a whole or half pixel; left/top half is the source
+  details?: { x: number; y: number; index: number }[]; // at most 4096, drawn last, not mirrored; index 0 erases
+}
+function regionPixels(target: { width: number; height: number; colors: number }, spec: RegionsSpec): PixelPoint[];
+```
+
+Steps, all in sprite coordinates (numbers may be fractional, within -512..768; at most 128 shapes in total):
+1. **Labels.** Paint each region's shapes into a label map, later regions over earlier ones; off-canvas parts are
+   dropped. With `mirror`, every label on the far side of the axis is replaced by the label of its mirror pixel.
+2. **Shade** (skipped for `flat`). For each labelled pixel, walk towards the light and away from it (up to 64 px)
+   to the region's edge: `toLit`, `toFar`. `t = toFar / (toLit + toFar)` (1 at the lit edge, 0 at the far edge),
+   plus a small lift for pixels deep inside the region (round forms), then stepped into the ramp (no dithering).
+   A pixel whose neighbour away from the light is outside the region goes one shade darker. `shine`: the pixels
+   about 2 px inside the lit edge, in the lit third, take the lightest shade. Constants are tuned once on the
+   knight and fixed; there is no option for them.
+3. **Outline** on the region's own edge pixels (so parts need to be at least 3 px thick). `selective`: a pixel
+   next to empty space takes `outlineIndex` or its region's darkest shade; a pixel next to a region behind it
+   takes its own (front) region's darkest shade. `dark`: both take `outlineIndex`. `none`: no lines. `noOutline`
+   regions are skipped.
+4. **Details** overwrite the result.
+5. Return every labelled or detail pixel once, row by row (so the result is deterministic).
+
+Errors (thrown; the tool returns them and changes nothing): a ramp index of 0 or past the palette, an empty ramp or
+shape list, too many regions, shapes, points or details, a non-finite or out-of-range number, `dark` without
+`outlineIndex`, a mirror `at` that is not a multiple of 0.5, and "nothing to draw: every region is off the canvas".
+
+**Tool.** `draw_regions(regions, light?, outline?, outlineIndex?, mirror?, details?, layer?, frame?)` checks the spec
+with zod (the limits above), calls `regionPixels` with the current palette length, and applies one
+`setPixels` through the usual drawing path (AI-area clip, user lock, locked-layer error, `author: 'ai'`). Result:
+`ok: painted <r> regions, <n> pixels`. The `HAND_DRAWING` prompt block will point to it for bigger sprites
+(0.6.0 Phase 1; not built yet).

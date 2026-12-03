@@ -315,7 +315,7 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
   server.registerTool('paste_sprite', {
     description: 'Paste a sprite saved with save (usually a kit part from list_keywords) into new layers of the current sprite, one undo step. '
       + 'Colour indexes are kept, so both sprites need the same palette. Index 0 is skipped; pixels off the canvas or outside the user\'s selection are skipped. '
-      + 'Each pasted layer becomes a new layer with its name; the topmost becomes current.',
+      + 'Each pasted layer becomes a new layer with its name; the topmost becomes current. Use kit parts only when the request fits a kit or the user asks for one.',
     inputSchema: {
       path: jsonPath.describe('absolute path to a .json file written by save, at most 10 MB'),
       x: coord.optional().describe('where the pasted top-left lands; default 0'),
@@ -384,7 +384,7 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
   });
 
   server.registerTool('list_keywords', {
-    description: 'List the saved and built-in keyword links (keyword, description, image path, sprite path, builtin) that match a request or keyword; no query lists them all (at most 50). mine: only the user\'s own links, which show their taste. Look at an image with its path when it has one; a sprite path can be opened with load. Does not change the sprite.',
+    description: 'List the saved and built-in keyword links (keyword, description, image path, sprite path, builtin) that match a request or keyword; no query lists them all (at most 50). mine: only the user\'s own links, which show their taste. Look at an image with its path when it has one; a sprite path can be opened with load. Links are optional references (inspiration, not a template); use one when the request fits it or the user asks. Does not change the sprite.',
     inputSchema: {
       query: z.string().max(1000).optional().describe('the user\'s request or a keyword'),
       mine: z.boolean().optional().describe('only the user\'s own links, not the built-in ones'),

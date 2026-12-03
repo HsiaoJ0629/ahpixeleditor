@@ -35,6 +35,20 @@ contains none of its code.
 - Character kits: chibi and normal base bodies plus hair, ears, horns, wings, hats and held items that
   Claude (or you, from the Library tab) pastes together (see [Character kits](#character-kits)).
 - A Library tab to manage the keyword library: browse, preview, add, rename, disable, delete and paste.
+- Honest limits: see [What to expect](#what-to-expect) for what hand-drawn pixels suit and when to use an image model.
+
+## What to expect
+
+Claude draws by hand with pixel tools, so its sprites look simpler than pictures from Gemini, OpenAI or other
+image models.
+
+- Hand-drawn suits icons, items, tiles and simple sprites up to about 48 px. Bigger sprites are built from
+  shapes and rules, and look plainer than generated art.
+- For illustration quality (a detailed character or scene), generate the picture with an image model, then
+  bring it in with **Import pixel art…** or `import_pixel_art`. Claude can write the prompt for you with the
+  `pixel_art_from_idea` prompt.
+- Library links and character kits are optional references: Claude uses them when your request fits one, or
+  when you ask, and otherwise draws freely.
 
 ## Requirements
 

@@ -1,5 +1,5 @@
 
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,6 +101,11 @@ describe('KeywordLibrary storage', () => {
 describe('sprites and the built-in library', () => {
   const spriteFile = async (dir: string, name = 's.json') => { const p = join(dir, name); await writeFile(p, serializeSprite(createSprite(4, 4))); return p; };
   const stored = (dir: string, sub: string) => readdirSync(join(dir, sub));
+
+  test('every built-in link description fits the 1000-character limit', () => {
+    const kw = JSON.parse(readFileSync(join(builtinKeywordsDir, 'keywords.json'), 'utf8')) as { links: { keyword: string; description: string }[] };
+    for (const l of kw.links) expect(l.description.length, l.keyword).toBeLessThanOrEqual(1000);
+  });
 
   test('a sprite is validated, copied unchanged under a generated name, kept on update, replaced and removed', async () => {
     const { dir, kw } = await lib();
@@ -248,6 +253,12 @@ describe('sprites and the built-in library', () => {
     expect(new Set(kits.map((k) => k.family))).toEqual(new Set(['chibi', 'normal']));
     for (const k of kits) {
       if (k.base) expect(k.s.layers.map((x) => x.name), k.l.keyword).toEqual(['body']); // paste_sprite's below target
+      if (k.base) { // front-view bases are mirror-symmetric about the canvas centre, and hand-l mirrors hand-r
+        const p = k.s.cels[0].image.pixels, W = k.s.width;
+        const off = [...p.keys()].filter((i) => p[i] !== p[i - (i % W) + W - 1 - (i % W)]).length;
+        expect(off, `${k.l.keyword} is not symmetric`).toBe(0);
+        expect(k.anchors['hand-l'], k.l.keyword).toEqual([W - 1 - k.anchors['hand-r'][0], k.anchors['hand-r'][1]]);
+      }
       expect(k.s.palette.colors, k.l.keyword).toEqual(kits[0].s.palette.colors); // one library palette
       expect(k.s.palette.colors, k.l.keyword).toHaveLength(32);
       expect(k.s.layers.length, k.l.keyword).toBeLessThanOrEqual(2);
