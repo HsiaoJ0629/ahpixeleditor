@@ -151,3 +151,116 @@ test('an outline colour on an already transparent border is not taken for the ba
   const art = pixelArtFromImage({ width: W, height: W, data });
   expect([art.width, art.height, art.colors.length]).toEqual([4, 4, 2]);
 });
+
+// An image model's "pixel art": every column and row has its own width, blurred borders, noise.
+function jittered(lo: number, hi: number, blur: number, seed: number, noise = 6, alphaBg = false) {
+  let s = seed;
+  const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const borders = (n: number) => { const b = [0]; for (let i = 0; i < n; i++) b.push(b[i] + lo + Math.floor(rnd() * (hi - lo + 1))); return b; };
+  const bx = borders(ART_W), by = borders(ART_H), w = bx[ART_W], h = by[ART_H];
+  const cellOf = (b: number[], v: number) => b.findIndex((e, i) => v >= e && v < b[i + 1]);
+  const raw = new Float64Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(artAt(cellOf(bx, x), cellOf(by, y)) ?? [255, 255, 255], (y * w + x) * 3);
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = [0, 0, 0]; let c = 0;
+    for (let dy = -blur; dy <= blur; dy++) for (let dx = -blur; dx <= blur; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      for (let k = 0; k < 3; k++) o[k] += raw[(yy * w + xx) * 3 + k];
+      c++;
+    }
+    const bg = alphaBg && !artAt(cellOf(bx, x), cellOf(by, y));
+    data.set([...o.map((v) => Math.max(0, Math.min(255, Math.round(v / c + (rnd() * 2 - 1) * noise)))), bg ? 0 : 255], (y * w + x) * 4);
+  }
+  return { img: { width: w, height: h, data } as Rgba, bx, by };
+}
+
+describe('import pixel art: uneven grids', () => {
+  // [cell widths, blur radius, alpha background]; every seed must give the full 20x14 art as `detected`
+  const cases: [number, number, number, boolean][] = [[6, 9, 1, false], [10, 14, 2, false], [6, 9, 0, false], [6, 9, 1, true]];
+  for (const [lo, hi, blur, alphaBg] of cases) {
+    test(`cells of ${lo}-${hi} px, blur radius ${blur}${alphaBg ? ', transparent background' : ''}: an uneven grid on every seed`, () => {
+      for (let seed = 1; seed <= 20; seed++) {
+        const { img, bx, by } = jittered(lo, hi, blur, seed, 6, alphaBg);
+        const g = detectGrid(img)!, at = `seed ${seed}`;
+        expect(g?.cuts, at).toBeDefined();
+        for (const [cuts, truth, len] of [[g.cuts!.x, bx, ART_W], [g.cuts!.y, by, ART_H]] as const) {
+          for (let k = 3; k <= len - 3; k++) expect(Math.min(...cuts.map((c) => Math.abs(c - truth[k]))), `${at} border ${k}`).toBeLessThanOrEqual(1);
+        }
+        const art = pixelArtFromImage(img, { detected: g }); // detection already ran above
+        expect([art.how, art.width, art.height], at).toEqual(['detected', ART_W - 4, ART_H - 4]);
+        // one mixed cell from the colour bucket can add a colour on a heavy blur (seed 2 at 10-14): allow exactly one wrong pixel there
+        const mixed = lo === 10 && seed === 2 ? 1 : 0;
+        expect(art.colors.length, at).toBeLessThanOrEqual(6 + mixed);
+        let wrong = 0;
+        const idxOf = new Map<string, number>();
+        for (let y = 0; y < art.height; y++) for (let x = 0; x < art.width; x++) {
+          const want = artAt(x + 2, y + 2)!, p = art.pixels[y * art.width + x];
+          expect(p, `${at} ${x},${y}`).toBeGreaterThanOrEqual(0);
+          const got = [1, 3, 5].map((i) => parseInt(art.colors[p].slice(i, i + 2), 16));
+          if (Math.max(...got.map((v, i) => Math.abs(v - want[i]))) >= 20 || (idxOf.get(want.join()) ?? p) !== p) { wrong++; continue; }
+          idxOf.set(want.join(), p);
+        }
+        expect(wrong, at).toBeLessThanOrEqual(mixed);
+      }
+    }, 60000);
+  }
+
+  test('an even upscale keeps its even grid', () => {
+    expect(detectGrid(upscale(8))!.cuts).toBeUndefined();
+    expect(pixelArtFromImage(upscale(8)).grid.cuts).toBeUndefined();
+  });
+
+  test('a smooth photo-like image has no grid and is fitted', () => {
+    const w = 320, h = 240, data = new Uint8Array(w * h * 4);
+    let s = 3;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const n = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648 - 0.5) * 20;
+      data.set([128 + 90 * Math.sin((x + y) / 9) + n(), 128 + 90 * Math.sin((x - y) / 13) + n(), 128 + 90 * Math.sin((x + 2 * y) / 21) + n(), 255], (y * w + x) * 4);
+    }
+    expect(detectGrid({ width: w, height: h, data })).toBeNull();
+    expect(pixelArtFromImage({ width: w, height: h, data }, { removeBackground: false }).how).toBe('fitted');
+  });
+
+  test('near colours merge into one; a step of 30 stays two', () => {
+    const make = (cells: [number, number, number][], maxColors = 2) => { // more colours than maxColors: the merge runs
+      const data = new Uint8Array(cells.length * 4);
+      cells.forEach((c, i) => data.set([...c, 255], i * 4));
+      return pixelArtFromImage({ width: cells.length, height: 1, data }, { pixelSize: 1, removeBackground: false, maxColors });
+    };
+    const base: [number, number, number] = [100, 150, 200];
+    const near = (n: number): [number, number, number] => [base[0] + n, base[1] - n, base[2] + (n % 3)];
+    const flat = make([base, base, base, base, base, near(8), near(-8), near(5), base, near(3)]);
+    expect(flat.colors.length).toBe(1);
+    const ramp = make([base, base, base, [130, 180, 230], [130, 180, 230]]);
+    expect(ramp.colors.length).toBe(2);
+  });
+
+  test('a clean 1:1 sprite keeps every shade of a 12-step ramp', () => {
+    const w = 12, data = new Uint8Array(w * 4);
+    for (let i = 0; i < w; i++) data.set([40 + i * 12, 40 + i * 12, 40 + i * 12, 255], i * 4);
+    const art = pixelArtFromImage({ width: w, height: 1, data }, { pixelSize: 1, removeBackground: false });
+    expect(art.colors.length).toBe(12);
+  });
+
+  test('flat tiles with thin grout and a window of text-like stripes are not an uneven grid', () => {
+    let s = 5;
+    const noise = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648 - 0.5) * 16;
+    const make = (w: number, h: number, v: (x: number, y: number) => number) => {
+      const raw = new Float64Array(w * h), data = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw[y * w + x] = v(x, y);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let t = 0, c = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h) { t += raw[(y + dy) * w + x + dx]; c++; }
+        const g = Math.max(0, Math.min(255, Math.round(t / c + noise())));
+        data.set([g, g, g, 255], (y * w + x) * 4);
+      }
+      return { width: w, height: h, data };
+    };
+    const tiles = make(600, 450, (x, y) => (x % 37 < 2 || y % 37 < 2 ? 60 : 170));
+    expect(detectGrid(tiles)?.cuts).toBeUndefined();
+    const stripes = make(400, 300, (x, y) => (y % 23 < 5 && x > 40 && x < 360 && (x * 7919) % 13 < 7 ? 40 : 200));
+    expect(detectGrid(stripes)?.cuts).toBeUndefined();
+  });
+});

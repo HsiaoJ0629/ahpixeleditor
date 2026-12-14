@@ -936,12 +936,160 @@ describe('keyword library', () => {
       expect(t).toContain('Drawing by hand:');
       expect(t).toMatch(/front-view character's head, face, eyes and body[\s\S]*mirror it in code/);
       expect(t).toMatch(/at least 3 px thick/);
-      expect(t).not.toContain('draw_regions');
+      expect(t).toContain('draw_regions');
+      expect(t).toContain('check_sprite');
     }
     expect(idea).toMatch(/hand-drawn pixels will look simpler than Gemini or OpenAI images/);
     const kw = JSON.parse(await readFile(fileURLToPath(new URL('../library/keywords.json', import.meta.url)), 'utf8')) as { links: { keyword: string; description: string }[] };
     for (const k of ['chibi (kit)', 'normal (kit)']) {
       expect(kw.links.find((l) => l.keyword === k)?.description).toMatch(/Redraw base clothes the outfit covers.*in the parts' style/);
     }
+  });
+});
+
+describe('draw_regions', () => {
+  const ramp = ['#000000', '#222222', '#444444', '#666666', '#888888', '#aaaaaa'];
+  const disc = { ramp: [2, 3, 4, 5], shapes: [{ type: 'ellipse', cx: 12, cy: 12, rx: 8, ry: 8 }] };
+  const pixels = (s: Session) => Array.from(getCel(s.sprite, 'L1', 0).image.pixels);
+
+  test('one undo step; one undo restores the layer; result text', async () => {
+    const { session, call } = await connect();
+    await call('create_sprite', { width: 24, height: 24, palette: ramp });
+    const before = pixels(session);
+    const r = await call('draw_regions', { regions: [disc], outlineIndex: 1, details: [{ x: 1, y: 1, index: 3 }] });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toMatch(/^ok: painted 1 region \(\d+ pixels changed\)/);
+    expect(session.history.entries()).toHaveLength(1);
+    expect(session.history.entries()[0].tx.author).toBe('ai');
+    expect(pixels(session)).not.toEqual(before);
+    expect(pixels(session)[25]).toBe(3); // the detail
+    await call('undo');
+    expect(pixels(session)).toEqual(before);
+  });
+
+  test('an AI area clips it and the palette is untouched', async () => {
+    const { session, call } = await connect();
+    await call('create_sprite', { width: 24, height: 24, palette: ramp });
+    session.setSelection({ x: 0, y: 0, w: 12, h: 24 });
+    expect((await call('draw_regions', { regions: [disc] })).isError).toBe(false);
+    const img = getCel(session.sprite, 'L1', 0).image;
+    let left = 0;
+    for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) if (img.pixels[y * 24 + x]) { expect(x).toBeLessThan(12); left++; }
+    expect(left).toBeGreaterThan(20);
+    expect(session.sprite.palette.colors).toEqual(ramp);
+  });
+
+  test('a bad spec or a locked layer is an error and changes nothing', async () => {
+    const { session, call } = await connect();
+    await call('create_sprite', { width: 24, height: 24, palette: ramp });
+    for (const args of [
+      { regions: [{ ...disc, ramp: [9] }] }, // past the palette (core)
+      { regions: [{ ...disc, ramp: [0] }] }, // zod
+      { regions: [disc], outline: 'dark' }, // dark needs outlineIndex
+      { regions: [disc], mirror: { axis: 'vertical', at: 5.25 } },
+      { regions: [{ ...disc, shapes: [{ type: 'ellipse', cx: 99, cy: 99, rx: 2, ry: 2 }] }] }, // all off canvas
+      { regions: [] },
+    ]) {
+      const r = await call('draw_regions', args);
+      expect(r.isError, JSON.stringify(args)).toBe(true);
+    }
+    expect(session.history.entries()).toHaveLength(0);
+    session.apply('lock', 'user', [{ type: 'setLayerProps', layerId: 'L1', locked: true }]);
+    const r = await call('draw_regions', { regions: [disc] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/locked/);
+    expect(pixels(session).every((v) => v === 0)).toBe(true);
+  });
+
+  test('the spec is checked again after the lock wait: a palette that shrank meanwhile is an error and nothing is drawn', async () => {
+    const { session, call } = await connect();
+    await call('create_sprite', { width: 24, height: 24, palette: ramp });
+    const h = {};
+    expect(session.lock(h)).toBe(true);
+    const pending = call('draw_regions', { regions: [disc] }); // passes the early check, then waits for the lock
+    await new Promise((r) => setTimeout(r, 50));
+    session.apply('shrink', 'user', [{ type: 'setPalette', colors: ['#000000', '#111111', '#222222'] }]);
+    session.unlock(h);
+    const r = await pending;
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/ramp index/);
+    expect(session.history.entries()).toHaveLength(1);
+    expect(pixels(session).every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe('check_sprite', () => {
+  const setup = async () => {
+    const c = await connect();
+    await c.call('create_sprite', { width: 24, height: 24, palette: ['#000000', '#808080', '#d04040'] });
+    return c;
+  };
+
+  test('is registered; one floating pixel is reported with its coordinate; a clean sprite is ok', async () => {
+    const { session, call, client } = await setup();
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('check_sprite');
+    await call('rect', { x: 2, y: 2, w: 4, h: 4, index: 1, filled: true });
+    expect((await call('check_sprite')).text).toMatch(/^ok: no problems found \(16 opaque px, 1 of 3 palette colours/);
+    await call('draw_pixels', { points: [{ x: 20, y: 20, index: 2 }] });
+    const r = await call('check_sprite');
+    expect(r.isError).toBe(false);
+    expect(r.text).toMatch(/^check_sprite: frame 0, all visible layers/);
+    expect(r.text).toMatch(/\n1\. 1 floating pixel \(no opaque neighbour\): 20,20\./);
+    expect(session.sprite.width).toBe(24);
+    expect((await (await setup()).call('check_sprite')).text).toBe('ok: nothing to check, the frame is empty');
+  });
+
+  test('read-only: no history, no change, answers while the user holds the lock', async () => {
+    const session = new Session(200);
+    const { port } = await web(session);
+    const { call } = await connect(session);
+    await call('create_sprite', { width: 24, height: 24, palette: ['#000000', '#808080', '#d04040'] });
+    await call('draw_pixels', { points: [{ x: 3, y: 3, index: 2 }] });
+    const before = JSON.stringify(serializeSprite(session.sprite)), n = session.history.entries().length;
+    const c = client(port);
+    await c.open;
+    await c.next();
+    c.send({ type: 'lock' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await call('fill', { x: 0, y: 0, index: 1 })).text).toBe('busy');
+    const r = await call('check_sprite', { mirror: 12 });
+    expect(r.isError).toBe(false);
+    expect(r.text).toMatch(/floating pixel/);
+    expect(session.history.entries()).toHaveLength(n);
+    expect(JSON.stringify(serializeSprite(session.sprite))).toBe(before);
+    c.send({ type: 'unlock' });
+  });
+
+  test('layer checks only that layer; more than 20 lone pixels list 20 and (+N more); bad input is an error', async () => {
+    const { call } = await setup();
+    await call('rect', { x: 0, y: 0, w: 24, h: 24, index: 1, filled: true });
+    await call('add_layer', { name: 'dots' });
+    const points = Array.from({ length: 25 }, (_, i) => ({ x: (i % 5) * 4 + 1, y: Math.floor(i / 5) * 4 + 1, index: 2 }));
+    await call('draw_pixels', { points });
+    const all = await call('check_sprite'); // the dots sit on grey, so they are lone, not floating
+    expect(all.text).toMatch(/25 lone pixels/);
+    expect(all.text).toMatch(/\.\.\. \(\+5 more\)/);
+    const one = await call('check_sprite', { layer: 'dots' });
+    expect(one.text).toMatch(/layer L2 \(dots\), 25 opaque px/);
+    expect(one.text).toMatch(/25 floating pixels/);
+    expect((await call('check_sprite', { layer: 'Layer 1' })).text).toMatch(/Flat area/);
+    expect((await call('check_sprite', { frame: 5 })).isError).toBe(true);
+    expect((await call('check_sprite', { layer: 'nope' })).isError).toBe(true);
+    expect((await call('check_sprite', { mirror: 3.3 })).isError).toBe(true);
+  });
+
+  test('reports a flat area, touching close colours and an asymmetric silhouette', async () => {
+    const { call } = await (async () => {
+      const c = await connect();
+      await c.call('create_sprite', { width: 24, height: 24, palette: ['#000000', '#808080', '#828282'] });
+      return c;
+    })();
+    await call('rect', { x: 2, y: 2, w: 10, h: 10, index: 1, filled: true });
+    await call('rect', { x: 12, y: 2, w: 2, h: 10, index: 2, filled: true });
+    await call('rect', { x: 2, y: 12, w: 8, h: 4, index: 1, filled: true }); // lopsided
+    const r = await call('check_sprite', { mirror: 7.5 });
+    expect(r.text).toMatch(/Flat area: index 1 \(#808080\), \d+ inner px, box 2,2 /);
+    expect(r.text).toMatch(/Touching colours that read as one: 1 \(#808080\) and 2 \(#828282\)\./);
+    expect(r.text).toMatch(/Silhouette not symmetric about x=7\.5: \d+ px/);
   });
 });

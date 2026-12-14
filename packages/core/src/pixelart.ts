@@ -4,6 +4,10 @@
 import { checkInt, createImage, type Hex, type Sprite } from './model.js';
 
 export interface Rgba { width: number; height: number; data: Uint8Array } // 4 bytes per pixel, row-major
+export interface Grid {
+  size: number; x: number; y: number; // image px per art pixel and the offset; for an uneven grid: mean cell width, first cuts
+  cuts?: { x: number[]; y: number[] }; // uneven grid only: cell borders in image px, ascending; cell i = [c[i], c[i+1])
+}
 export interface PixelArtOptions {
   maxColors?: number; // median-cut colours before the accent pass, 2..247; default 40
   removeBackground?: boolean; // clear a plain background reached from the edges (light, or one colour along most of the edge); default true
@@ -11,13 +15,13 @@ export interface PixelArtOptions {
   /** clear a light grey halo on the outer edge, lone pixels, and odd single pixels inside flat areas; default false */
   cleanup?: boolean;
   /** detectGrid's result for this image, if the caller already has it (detection is the slow step). */
-  detected?: { size: number; x: number; y: number } | null;
+  detected?: Grid | null;
 }
 export interface PixelArt {
   width: number; height: number; // art pixels
   colors: Hex[]; // palette, at most 255
   pixels: Int16Array; // -1 = transparent, else index into colors
-  grid: { size: number; x: number; y: number }; // image pixels per art pixel, and the grid's offset
+  grid: Grid; // image pixels per art pixel, and the grid's offset
   /** detected: a real pixel grid was found (exact). set: pixelSize was given. fitted: the smallest scale
    *  that fits 256 px was used (approximate), because no grid was found (e.g. the image was resized
    *  smoothly, or is not pixel art) or the art at its own grid is bigger than 256 px. */
@@ -137,25 +141,39 @@ function comb(sig: Float64Array, mean: number, p: number): { score: number; offs
   return best;
 }
 
+/** Cell borders of an even grid: offset, offset + size, ... while a whole cell fits in `length`. */
+function evenCuts(size: number, offset: number, length: number): number[] {
+  const out: number[] = [];
+  for (let k = 0; offset + k * size <= length + 1e-9; k++) out.push(offset + k * size);
+  return out;
+}
+
 /** Mean colour variance inside cells (their inner part), ignoring near-white and transparent cells. */
-function cellSpread(img: Rgba, size: number, ox: number, oy: number): number {
+function cutsSpread(img: Rgba, xs: number[], ys: number[]): number {
   const { width: w, height: h, data: d } = img;
   let tot = 0, n = 0;
-  for (let y0 = oy; y0 + size <= h; y0 += size) {
-    for (let x0 = ox; x0 + size <= w; x0 += size) {
-      const xs = Math.floor(x0 + size * 0.2), xe = Math.ceil(x0 + size * 0.8), ys = Math.floor(y0 + size * 0.2), ye = Math.ceil(y0 + size * 0.8);
+  for (let j = 0; j + 1 < ys.length; j++) {
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const cw = xs[i + 1] - xs[i], ch = ys[j + 1] - ys[j];
+      const x0 = Math.floor(xs[i] + cw * 0.2), x1 = Math.ceil(xs[i] + cw * 0.8), y0 = Math.floor(ys[j] + ch * 0.2), y1 = Math.ceil(ys[j] + ch * 0.8);
       let m = [0, 0, 0], c = 0;
-      for (let y = ys; y < ye; y++) for (let x = xs; x < xe; x++) { const p = (y * w + x) * 4; m[0] += d[p]; m[1] += d[p + 1]; m[2] += d[p + 2]; c++; }
+      for (let y = Math.max(0, y0); y < Math.min(y1, h); y++) for (let x = Math.max(0, x0); x < Math.min(x1, w); x++) { const p = (y * w + x) * 4; m[0] += d[p]; m[1] += d[p + 1]; m[2] += d[p + 2]; c++; }
       if (c < 2) continue;
       m = m.map((v) => v / c);
       if (Math.min(...m) > 235) continue;
       let v = 0;
-      for (let y = ys; y < ye; y++) for (let x = xs; x < xe; x++) { const p = (y * w + x) * 4; v += d2([d[p], d[p + 1], d[p + 2]], m); }
+      for (let y = Math.max(0, y0); y < Math.min(y1, h); y++) for (let x = Math.max(0, x0); x < Math.min(x1, w); x++) { const p = (y * w + x) * 4; v += d2([d[p], d[p + 1], d[p + 2]], m); }
       tot += v / c; n++;
     }
   }
   return n ? tot / n : Infinity;
 }
+
+/** Spread of an even grid, and of the same grid at double the size (every other cut). */
+const evenSpread = (img: Rgba, size: number, ox: number, oy: number, twice: boolean) => {
+  const f = (a: number[]) => (twice ? a.filter((_, i) => i % 2 === 0) : a);
+  return cutsSpread(img, f(evenCuts(size, ox, img.width)), f(evenCuts(size, oy, img.height)));
+};
 
 /**
  * The pixel grid: image pixels per art pixel (may be fractional, e.g. 5.12) and its offset, or null.
@@ -210,8 +228,8 @@ function runLengthSize(img: Rgba): number | null {
   return tops[Math.floor(tops.length / 2)].p;
 }
 
-export function detectGrid(img: Rgba): { size: number; x: number; y: number } | null {
-  checkImage(img);
+/** The even-grid search of decision 21. */
+function evenGrid(img: Rgba): Grid | null {
   const cx = edges(img, 'x'), cy = edges(img, 'y');
   const mx = cx.reduce((a, b) => a + b, 0) / cx.length, my = cy.reduce((a, b) => a + b, 0) / cy.length;
   if (!mx || !my) return null;
@@ -219,7 +237,7 @@ export function detectGrid(img: Rgba): { size: number; x: number; y: number } | 
   const rl = runLengthSize(img);
   if (rl !== null) {
     const ox = comb(cx, mx, rl).offset, oy = comb(cy, my, rl).offset;
-    const inner = cellSpread(img, rl, ox, oy), twice = cellSpread(img, rl * 2, ox, oy);
+    const inner = evenSpread(img, rl, ox, oy, false), twice = evenSpread(img, rl, ox, oy, true);
     if (inner < 400 && (inner < twice * 0.5 || inner < 4)) return { size: Math.abs(rl - Math.round(rl)) <= 0.03 ? Math.round(rl) : rl, x: ox, y: oy };
   }
   // 2. otherwise: edge-strength search over sizes (see below)
@@ -246,7 +264,7 @@ export function detectGrid(img: Rgba): { size: number; x: number; y: number } | 
   }
   const candidates = [...byKey.values()].filter((c) => c.oddEven >= 0.35).sort((a, b) => a.p - b.p).slice(0, 40);
   for (const c of candidates) {
-    const inner = cellSpread(img, c.p, c.x, c.y), twice = cellSpread(img, c.p * 2, c.x, c.y);
+    const inner = evenSpread(img, c.p, c.x, c.y, false), twice = evenSpread(img, c.p, c.x, c.y, true);
     // (flat, noise-free art is uniform at double the size too; then exact uniformity is enough)
     if (inner < 400 && (inner < twice * 0.5 || inner < 4)) {
       const size = Math.abs(c.p - Math.round(c.p)) <= 0.03 ? Math.round(c.p) : c.p; // 3.98 is a 4x scale
@@ -254,6 +272,91 @@ export function detectGrid(img: Rgba): { size: number; x: number; y: number } | 
     }
   }
   return null; // no grid with uniform cells: not pixel art
+}
+
+/**
+ * Fit cell borders along one axis by dynamic programming. Cell widths are whole pixels within 0.75..1.25 of
+ * the mean width p; each cut earns its profile value above `base` and pays for the cell it closes by how far
+ * that cell is from p. Returns the best cut positions (each the border before image pixel i).
+ */
+function fitCuts(s: Float64Array, p: number, base: number, mean: number): number[] {
+  const n = s.length, wmin = Math.max(2, Math.ceil(0.75 * p)), wmax = Math.floor(1.25 * p);
+  const best = new Float64Array(n).fill(-Infinity), prev = new Int32Array(n).fill(-1);
+  for (let i = 1; i < n; i++) {
+    let b = i <= wmax ? 0 : -Infinity, from = -1; // the first cut starts the chain
+    for (let w = wmin; w <= wmax && w < i; w++) {
+      if (best[i - w] === -Infinity) continue;
+      const v = best[i - w] - 4 * mean * ((w - p) / p) ** 2;
+      if (v > b) { b = v; from = i - w; }
+    }
+    if (b > -Infinity) { best[i] = b + s[i] - base; prev[i] = from; }
+  }
+  let end = -1;
+  for (let i = Math.max(1, n - wmax); i < n; i++) if (best[i] > -Infinity && (end < 0 || best[i] > best[end])) end = i;
+  const cuts: number[] = [];
+  for (let i = end; i >= 0; i = prev[i]) cuts.push(i);
+  return cuts.reverse();
+}
+
+/** Uneven cell borders along one axis from its edge profile, with the mean cell width, or null. */
+function elasticAxis(sig: Float64Array): { cuts: number[]; size: number } | null {
+  const n = sig.length, s = new Float64Array(n);
+  for (let i = 0; i < n; i++) s[i] = (sig[Math.max(0, i - 1)] + 2 * sig[i] + sig[Math.min(n - 1, i + 1)]) / 4;
+  const mean = s.reduce((a, b) => a + b, 0) / n, base = [...s].sort((a, b) => a - b)[n >> 1];
+  if (!mean) return null;
+  const lines: number[] = [];
+  // peaks above the mean; of peaks within 2 px of each other only the strongest stays (a wide blur gives a plateau)
+  for (let i = 1; i < n - 1; i++) {
+    if (!(s[i] >= s[i - 1] && s[i] > s[i + 1] && s[i] > mean)) continue;
+    if (lines.length && i - lines[lines.length - 1] <= 2) { if (s[i] > s[lines[lines.length - 1]]) lines[lines.length - 1] = i; } else lines.push(i);
+  }
+  if (lines.length < 8) return null;
+  const total = lines.reduce((a, i) => a + s[i], 0);
+  const hit = (cuts: number[], i: number) => cuts.some((c) => Math.abs(c - i) <= 2);
+  const coverage = (cuts: number[]) => lines.reduce((a, i) => a + (hit(cuts, i) ? s[i] : 0), 0) / total;
+  let p = 0;
+  for (let q = 5; q <= Math.min(64, n / 8); q += 0.25) if (coverage(fitCuts(s, q, base, mean)) >= 0.9) p = q;
+  if (!p) return null;
+  let cuts = fitCuts(s, p, base, mean);
+  const onLine = (c: number) => lines.some((i) => Math.abs(c - i) <= 2);
+  // refit with the mean gap between consecutive on-line cuts until it settles (the largest passing p can overshoot)
+  for (let round = 0; round < 4; round++) {
+    const gaps: number[] = [];
+    for (let i = 1; i < cuts.length; i++) if (onLine(cuts[i]) && onLine(cuts[i - 1])) gaps.push(cuts[i] - cuts[i - 1]);
+    if (gaps.length < 3) break;
+    const q = Math.max(5, gaps.reduce((a, b) => a + b, 0) / gaps.length), settled = Math.abs(q - p) < 0.05;
+    p = q; cuts = fitCuts(s, p, base, mean);
+    if (settled) break;
+  }
+  // a blurred border is a plateau in the profile: move each cut to the plateau's centre of mass
+  cuts = cuts.map((c) => {
+    let sw = 0, sx = 0;
+    for (let i = Math.max(0, c - 2); i <= Math.min(n - 1, c + 2); i++) { const v = Math.max(0, s[i] - base); sw += v; sx += v * i; }
+    return sw ? Math.round(sx / sw) : c;
+  });
+  cuts = cuts.filter((c, k) => k === 0 || c > cuts[k - 1]);
+  // clear contrast at the cuts (median, so a few strong lines cannot carry it), most cuts on edge lines, no dropped cut
+  const atCuts = cuts.map((c) => s[c]).sort((a, b) => a - b);
+  if (cuts.length < 2 || atCuts[atCuts.length >> 1] < 1.5 * mean || cuts.filter(onLine).length < 0.6 * cuts.length) return null;
+  for (let i = 1; i < cuts.length; i++) if (cuts[i] - cuts[i - 1] > 1.5 * p) return null;
+  if (cuts[0] > p / 2) cuts.unshift(0);
+  if (n - cuts[cuts.length - 1] > p / 2) cuts.push(n);
+  return { cuts, size: p };
+}
+
+/**
+ * The pixel grid of an image: an even one (decision 21) or, for pictures that only look like pixel art
+ * (cell widths vary, lines drift), an uneven one with `cuts` (decision 34, design.md section 15).
+ */
+export function detectGrid(img: Rgba): Grid | null {
+  checkImage(img);
+  const even = evenGrid(img);
+  const ax = elasticAxis(edges(img, 'x')), ay = elasticAxis(edges(img, 'y'));
+  if (!ax || !ay || Math.max(ax.size, ay.size) > 1.25 * Math.min(ax.size, ay.size)) return even;
+  const spread = cutsSpread(img, ax.cuts, ay.cuts), twice = cutsSpread(img, ax.cuts.filter((_, i) => i % 2 === 0), ay.cuts.filter((_, i) => i % 2 === 0));
+  if (!(spread < 400 && (spread < twice * 0.5 || spread < 4))) return even;
+  if (even && !(spread < 0.5 * evenSpread(img, even.size, even.x, even.y, false))) return even;
+  return { size: Math.round(((ax.size + ay.size) / 2) * 100) / 100, x: ax.cuts[0], y: ay.cuts[0], cuts: { x: ax.cuts, y: ay.cuts } };
 }
 
 /** Median cut: split the box with the widest channel range at its weighted median, until k boxes. */
@@ -286,7 +389,7 @@ export function pixelArtFromImage(img: Rgba, opts: PixelArtOptions = {}): PixelA
   const k = opts.maxColors === undefined ? 40 : checkInt(opts.maxColors, 'maxColors', 2, 247);
   // at 1:1 every image pixel is an art pixel, so there is no offset to find
   const atScale = (s: number) => (s === 1 ? { size: 1, x: 0, y: 0 } : { size: s, x: comb(edges(img, 'x'), 1, s).offset, y: comb(edges(img, 'y'), 1, s).offset });
-  let grid: { size: number; x: number; y: number } | null, how: PixelArt['how'];
+  let grid: Grid | null, how: PixelArt['how'];
   if (opts.pixelSize !== undefined) {
     if (!(typeof opts.pixelSize === 'number' && opts.pixelSize >= 1 && opts.pixelSize <= 256)) throw new Error('pixelSize must be a number from 1 to 256');
     grid = atScale(opts.pixelSize); how = 'set';
@@ -300,16 +403,23 @@ export function pixelArtFromImage(img: Rgba, opts: PixelArtOptions = {}): PixelA
   // 1. one colour per cell: the most common 4-bit bucket of the cell's inner pixels, as that bucket's mean
   const { size: P } = grid, { width: W, height: H, data: d } = img;
   // keep a partial first cell when more than half of it is inside the image (offset 3.5 on a 4 px grid)
-  const OX = grid.x > P / 2 ? grid.x - P : grid.x, OY = grid.y > P / 2 ? grid.y - P : grid.y;
-  const cols = Math.floor((W - OX) / P + 0.01), rows = Math.floor((H - OY) / P + 0.01);
+  const borders = (len: number, off: number, cuts?: number[]) => {
+    if (cuts) return cuts;
+    const o = off > P / 2 ? off - P : off, n = Math.floor((len - o) / P + 0.01), out: number[] = [];
+    for (let k = 0; k <= n; k++) out.push(o + k * P);
+    return out;
+  };
+  const bx = borders(W, grid.x, grid.cuts?.x), by = borders(H, grid.y, grid.cuts?.y);
+  const cols = bx.length - 1, rows = by.length - 1;
   const cell = new Array<Rgb | null>(cols * rows);
   const count = new Map<number, { n: number; s: Rgb }>();
   for (let cy = 0; cy < rows; cy++) {
     for (let cx = 0; cx < cols; cx++) {
       count.clear();
-      const m = P >= 3 ? 0.22 : 0; // skip the blurred cell borders when cells are big enough
-      const xs = Math.floor(OX + (cx + m) * P), xe = Math.max(xs + 1, Math.ceil(OX + (cx + 1 - m) * P));
-      const ys = Math.floor(OY + (cy + m) * P), ye = Math.max(ys + 1, Math.ceil(OY + (cy + 1 - m) * P));
+      // skip the blurred cell borders when cells are big enough
+      const cw = bx[cx + 1] - bx[cx], ch = by[cy + 1] - by[cy], mx = cw >= 3 ? 0.22 : 0, my = ch >= 3 ? 0.22 : 0;
+      const xs = Math.floor(bx[cx] + mx * cw), xe = Math.max(xs + 1, Math.ceil(bx[cx + 1] - mx * cw));
+      const ys = Math.floor(by[cy] + my * ch), ye = Math.max(ys + 1, Math.ceil(by[cy + 1] - my * ch));
       for (let y = Math.max(0, ys); y < Math.min(ye, H); y++) {
         for (let x = Math.max(0, xs); x < Math.min(xe, W); x++) {
           const p = (y * W + x) * 4, key = d[p + 3] < 128 ? -1 : ((d[p] >> 4) << 8) | ((d[p + 1] >> 4) << 4) | (d[p + 2] >> 4);
@@ -381,7 +491,16 @@ export function pixelArtFromImage(img: Rgba, opts: PixelArtOptions = {}): PixelA
     const r = c.map(Math.round) as Rgb, key = r.join();
     const e = hist.get(key); if (e) e.n++; else hist.set(key, { c: r, n: 1 });
   }
-  const palette = medianCut([...hist.values()], k);
+  // merge near-identical colours (blurred borders, noise): most common first, within 24 of a kept colour joins it
+  const kept: { c: Rgb; n: number; s: Rgb }[] = [];
+  for (const e of [...hist.values()].sort((a, b) => b.n - a.n)) {
+    const home = kept.find((q) => d2(q.c, e.c) <= 24 ** 2);
+    if (home) { home.n += e.n; for (let i = 0; i < 3; i++) home.s[i] += e.c[i] * e.n; }
+    else kept.push({ c: e.c, n: e.n, s: [e.c[0] * e.n, e.c[1] * e.n, e.c[2] * e.n] });
+  }
+  // (only for noisy sources, with more distinct colours than the palette holds; a clean sprite keeps its shades)
+  const merged = kept.map((q) => ({ c: q.s.map((v) => Math.round(v / q.n)) as Rgb, n: q.n }));
+  const palette = medianCut(hist.size > k ? merged : [...hist.values()], k);
   const nearest = (c: Rgb) => { let b = 0; for (let i = 1; i < palette.length; i++) if (d2(c, palette[i]) < d2(c, palette[b])) b = i; return b; };
   for (let extra = 0; extra < 20 && palette.length < 255; extra++) {
     const groups = new Map<number, { n: number; s: Rgb }>();

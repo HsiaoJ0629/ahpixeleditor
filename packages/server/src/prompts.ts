@@ -53,18 +53,24 @@ to a concrete picture: what it looks like (garments and cuts, materials, colours
 
 /** How to draw by hand, so the sprite does not come out flat or lopsided. Shared by both prompts. */
 const HAND_DRAWING = `Drawing by hand:
-- Method by size: up to about 40 px a text grid (draw_pixel_map) is fine; bigger, build it with a throwaway
-  script (shapes, zones, rules) instead of typed rows.
+- Method by size: up to about 40 px a text grid (draw_pixel_map) is fine. From about 40 px up, set the palette
+  first (set_palette; it is refused while the user has selected an area, then use the existing slots), then
+  build the sprite with draw_regions: shapes plus a ramp of palette indexes per material (it shades by form,
+  outlines and mirrors for you), mirror for symmetric subjects including front-view characters, and details for
+  eyes and small marks. Then fix by hand with draw_pixels or draw_pixel_map. Use a throwaway script only for
+  what regions cannot express.
 - Mirror whatever is symmetric: a front-view character's head, face, eyes and body, items, icons. Draw the
-  lit half, mirror it in code (faster, and hand-typed rows drift), then add what differs between the sides
-  (hair parting, a held item, a turned pose) and keep the light coming from one side.
+  lit half and mirror it in code (draw_regions has a mirror option; hand-typed rows drift), then add what
+  differs between the sides (hair parting, a held item, a turned pose) and keep the light coming from one side.
 - Each material gets a ramp of 3-5 shades, hue-shifted (shadows cooler, highlights warmer). Its own darkest shade
   is the outline, unless the style asks for a dark outline. Effects, ground and sky get no outline. Shiny materials
   (metal, glass, gems) get a specular highlight on the lit side. Draw curves as even pixel steps.
 - Shade each part by its form, not with one even gradient across it (that gives diagonal bands). No large flat fills.
 - Main parts (limbs, handles, blades) are at least 3 px thick; thinner ones turn into outline only. 1 px details
   (a strap, a straw, a nose dot) are fine.
-- render_preview after each big step. Make one or two fix passes, then stop: more redraws are not better.`;
+- render_preview after each big step. Before the final render_preview run check_sprite (with mirror for symmetric
+  subjects) and fix what it reports that is not deliberate. This counts toward the one or two fix passes, then
+  stop: more redraws are not better.`;
 
 /**
  * The skill-like fallback for importing an image: Claude recreates it with the normal drawing tools,
@@ -171,7 +177,7 @@ Limits: hand-drawn pixels will look simpler than Gemini or OpenAI images, which 
 detailed character or illustration, offer the image-model route and import first: if one is available
 (you can run it, or the user can), write its prompt (see the end), then import the result with import_pixel_art
 (cleanup true) and clean it up as in step 4. Drawing by hand suits icons, items, tiles, animations, effects and simple sprites up to
-about 48 px, or when the user prefers it.
+about 40 px, or when the user prefers it.
 ${reference?.trim() ? `Reference image: ${reference.trim()}
 If it links keywords to images ("keyword: path; ..."), use each image only for its keyword (its look, not its whole picture).
 Offer to save these pairs with link_keyword (keyword, what the image shows for it, the image path); save only if the user agrees.
@@ -215,9 +221,10 @@ copy the reference's own character or scene.
    - palette: 16-32 colours (ramps as in "Drawing by hand"; one or two
      saturated accents such as a red roof or an autumn tree), index 0 is transparent; shading (flat, cel, dithering).
    Show the brief as a short list before drawing, then go on without waiting.
-2. Plan the pixels before drawing. From about 40 px up, a small throwaway script outside this
+2. Plan the pixels before drawing. For a scene from about 40 px up, a small throwaway script outside this
    project helps: draw a rough zone map first (paths, fields, buildings, water, tree border), then reusable
-   stamps (a tree, a crop, a crate) placed with small variations, and print the rows per layer. Craft rules:
+   stamps (a tree, a crop, a crate) placed with small variations, and print the rows per layer. A character or
+   object of that size uses draw_regions (see Drawing by hand). Craft rules:
    - surfaces get texture in repeated clusters, not random noise: roof tiles, wood planks, stone, crop rows,
      grass tufts, leaf clusters;
    - tree canopies are a few overlapping round clumps with 3-4 shades (dark base, mid, a lit top on the light

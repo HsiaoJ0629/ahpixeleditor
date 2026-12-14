@@ -1,5 +1,5 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
-import { ANCHORS, deserializeSprite, getCel, pasteCmds, pixelArtFromImage, spriteFromPixelArt, isDrawCmd, resizeCmd, serializeSprite, toAseprite, type Cmd, type Entry } from '@ahpixeleditor/core';
+import { ANCHORS, CHECK_LIMITS, checkImage, deserializeSprite, flattenFrame, getCel, pasteCmds, pixelArtFromImage, regionPixels, spriteFromPixelArt, isDrawCmd, resizeCmd, serializeSprite, toAseprite, type Cmd, type Entry } from '@ahpixeleditor/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { basename, extname, isAbsolute } from 'node:path';
@@ -103,6 +103,43 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
     inputSchema: { points: z.array(z.object({ x: coord, y: coord, index })).min(1), ...target },
   }, ({ points, layer, frame }) =>
     change(`pixels x${points.length}`, () => [{ type: 'setPixels', ...resolveTarget(layer, frame), points }]));
+
+  const pt = z.tuple([z.number().min(-512).max(768), z.number().min(-512).max(768)]);
+  const num = z.number().min(-512).max(768), size = z.number().min(0).max(768);
+  const shape = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('ellipse'), cx: num, cy: num, rx: size, ry: size }),
+    z.object({ type: z.literal('rect'), x: num, y: num, w: size, h: size }),
+    z.object({ type: z.literal('polygon'), points: z.array(pt).min(3).max(64) }),
+    z.object({ type: z.literal('stroke'), points: z.array(pt).min(2).max(64), width: z.number().min(1).max(32) }),
+  ]);
+  server.registerTool('draw_regions', {
+    description: 'Draw shaded, outlined shapes in one call (for sprites of about 40 px and up). Each region has shapes (ellipse, rect, polygon, stroke; sprite coordinates, fractions allowed), '
+      + 'and a ramp of 1..8 existing palette indexes (darkest first): the shading, outline, optional mirror and final details are computed for you. '
+      + 'Later regions are in front of earlier ones. Set the palette first (set_palette, refused while the user has selected an area; then use existing slots). Regions are at least 3 px thick (thinner ones turn into outline). '
+      + 'mirror: the left (vertical axis) or top (horizontal axis) half is drawn and copied to the other half; at is a whole or half pixel. '
+      + 'details are single pixels drawn last and not mirrored (eyes, marks); index 0 erases. Only paints where regions are; one undo step.',
+    inputSchema: {
+      regions: z.array(z.object({
+        ramp: z.array(int.min(1).max(255)).min(1).max(8).describe('palette indexes, darkest first'),
+        shapes: z.array(shape).min(1),
+        shine: z.boolean().optional().describe('a small highlight near the lit edge (metal, glass, gems)'),
+        flat: z.boolean().optional().describe('no shading: the middle shade'),
+        noOutline: z.boolean().optional().describe('no line on this region\'s edges (glows, soft cloth)'),
+      })).min(1).max(32).describe('paint order: a later region is in front'),
+      light: z.enum(['top-left', 'top', 'top-right', 'left', 'right']).optional().describe('where the light comes from (default top-left)'),
+      outline: z.enum(['selective', 'dark', 'none']).optional().describe('selective (default): silhouette in the darkest shade (or outlineIndex), inner borders in the front region\'s darkest shade; dark: every line is outlineIndex'),
+      outlineIndex: int.min(1).max(255).optional().describe('required for dark'),
+      mirror: z.object({ axis: z.enum(['vertical', 'horizontal']), at: z.number().min(-512).max(768) }).optional(),
+      details: z.array(z.object({ x: int.min(-512).max(768), y: int.min(-512).max(768), index })).max(4096).optional(),
+      ...target,
+    },
+  }, async ({ regions, layer, frame, ...rest }) => {
+    const pixels = () => regionPixels({ width: session.sprite.width, height: session.sprite.height, colors: session.sprite.palette.colors.length }, { regions, ...rest });
+    try { pixels(); } catch (e) { return fail(e); } // checked before waiting for the lock, so a bad spec changes nothing
+    try { // the sprite may have changed while waiting, so compute again with the current palette and size
+      return await change(`painted ${regions.length} region${regions.length === 1 ? '' : 's'}`, () => [{ type: 'setPixels', ...resolveTarget(layer, frame), points: pixels() }]);
+    } catch (e) { return fail(e); }
+  });
 
   server.registerTool('line', {
     description: 'Draw a 1-px line, both ends included.',
@@ -219,6 +256,48 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
     const s = clampScale(session.sprite, scale);
     const png = encodePng(session.sprite, session.currentFrame(), s);
     return { content: [{ type: 'image', data: png.toString('base64'), mimeType: 'image/png' }] };
+  });
+
+  const list = (pts: { x: number; y: number }[]) =>
+    pts.slice(0, 20).map((p) => `${p.x},${p.y}`).join(' ') + (pts.length > 20 ? ` ... (+${pts.length - 20} more)` : '');
+  server.registerTool('check_sprite', {
+    description: 'Read-only self-check of a frame (all visible layers, or one layer): lone and floating pixels, large flat areas, touching colours that read as one, and with mirror the silhouette asymmetry (mirror: vertical axis, whole or half pixel, as in draw_regions). Lists problems worst first with coordinates. Changes nothing, has no undo step.',
+    inputSchema: { layer: z.string().optional().describe('Layer id or name; default: all visible layers'), frame: target.frame, mirror: z.number().min(-512).max(768).optional() },
+  }, async ({ layer, frame, mirror }) => {
+    try {
+      const f = frame ?? session.currentFrame();
+      if (f >= session.sprite.frames.length) throw new Error(`frame must be 0..${session.sprite.frames.length - 1}`);
+      const l = layer === undefined ? undefined : session.findLayer(layer);
+      const img = l ? getCel(session.sprite, l.id, f).image : flattenFrame(session.sprite, f);
+      const pal = session.sprite.palette.colors;
+      const c = checkImage(img, pal, { mirror });
+      const head = `check_sprite: frame ${f}, ${l ? `layer ${l.id} (${l.name})` : 'all visible layers'}`;
+      if (!c.opaque) return text(`ok: nothing to check, ${l ? 'the layer' : 'the frame'} is empty`);
+      const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
+      const lines = c.problems.map((p, i) => {
+        const t = `${i + 1}. `;
+        if (p.kind === 'floating') {
+          const fl = c.lone.filter((q) => q.floating);
+          return `${t}${n(fl.length, 'floating pixel')} (no opaque neighbour): ${list(fl)}. Erase them unless they are deliberate sparkles.`;
+        }
+        if (p.kind === 'lone') {
+          const nf = c.lone.filter((q) => q.floating).length, loneLimit = Math.max(CHECK_LIMITS.loneMin, c.opaque * CHECK_LIMITS.lonePercent / 100);
+          return `${t}${n(c.lone.length, 'lone pixel')}${nf ? ` (including ${nf} floating)` : ''} (${(c.lone.length * 100 / c.opaque).toFixed(1)}%, limit ${+loneLimit.toFixed(1)} px): ${list(c.lone.filter((q) => !q.floating))}. Eyes, glints and highlights can be deliberate; give the rest a neighbour's index with draw_pixels.`;
+        }
+        if (p.kind === 'flat') {
+          const a = c.flat!;
+          return `${t}Flat area: index ${a.index} (${pal[a.index]}), ${a.inner} inner px, box ${a.x},${a.y} ${a.w}x${a.h}. Shade it by form or break it up.`;
+        }
+        if (p.kind === 'close') {
+          return `${t}Touching colours that read as one: ${c.closeColors.slice(0, 5).map((q) => `${q.a} (${pal[q.a]}) and ${q.b} (${pal[q.b]})`).join('; ')}${c.closeColors.length > 5 ? ` ... (+${c.closeColors.length - 5} more)` : ''}. Merge them or move them apart in the ramp.`;
+        }
+        const a = c.asymmetric!;
+        return `${t}Silhouette not symmetric about x=${a.axis}: ${a.points.length} px, e.g. ${list(a.points)}. Mirror the shape unless the difference is deliberate.`;
+      });
+      const stats = `${c.opaque} opaque px, ${c.colorsUsed} of ${c.paletteSize} palette colours`;
+      if (!lines.length) return text(`ok: no problems found (${stats}, lone ${c.lone.length}, largest flat area ${c.flat?.inner ?? 0} px)`);
+      return text([`${head}, ${stats}`, ...lines].join('\n'));
+    } catch (e) { return fail(e); }
   });
 
   server.registerTool('undo', {

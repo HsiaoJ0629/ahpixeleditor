@@ -1,6 +1,6 @@
 # ahpixeleditor: design
 
-Status: 0.5.0 (character kits, decision 26, §12; Library tab, decision 27), after 0.4.0 (keyword library and built-in library, decisions 24-25, §11). Update this file whenever a decision changes. The roadmap (kept locally, not in the repo) holds the steps;
+Status: 0.6.0 in progress (decisions 29-32, §13-§14), after 0.5.0 (character kits, decision 26, §12; Library tab, decision 27), after 0.4.0 (keyword library and built-in library, decisions 24-25, §11). Update this file whenever a decision changes. The roadmap (kept locally, not in the repo) holds the steps;
 this file holds the reasons and the shapes other packages depend on.
 
 Inspired by Aseprite. Everything here is described in our own words; Aseprite files are linked,
@@ -215,7 +215,7 @@ Common rules
 | `rename_layer(layer, name)` | yes | `Layer.name = ...` | Decision 22. |
 | `delete_layer(layer)` | yes | `Sprite:deleteLayer()` | Decision 20. |
 | `move_layer(layer, index)` | yes | (none) | `moveLayer`; index 0 is the bottom (decision 26). |
-| `import_pixel_art(path, ...)` | yes, resets | (none) | Decision 21; approximate results and errors point to the `pixel_art_from_image` prompt. |
+| `import_pixel_art(path, ...)` | yes, resets | (none) | Decision 21; uneven grids from image models: decision 34, §15. Approximate results and errors point to the `pixel_art_from_image` prompt. |
 | `add_frame(duration?, copy?)` | yes | `Sprite:newEmptyFrame()` / `Sprite:newFrame()` | Appends a frame; `copy: false` (default) = empty, `copy: true` = copy of the last frame's cels. `duration` defaults to 100 ms. Makes it current. |
 | `set_frame_duration(index, duration)` | yes | `Frame.duration = ...` | 1..65535 ms (decision 13). |
 | `export_sprite_sheet(path, scale?)` | no | `app.command.ExportSpriteSheet` | All frames left to right in one PNG (decision 13). |
@@ -234,7 +234,8 @@ Common rules
 | `unlink_keyword(keyword)` | no | (none) | Same. |
 | `list_keywords(query?)` | no | (none) | Forgiving keyword match (§11). |
 | `paste_sprite(path, x?, y?, layer?, below?, frame?)` | yes | (none; nearest is pasting a cel) | Adds a saved sprite's layers as new layers, pixels keep their palette indexes (decision 26, §12). Planned, not scheduled: `allFrames` (decision 28). |
-| `draw_regions(regions, light?, outline?, outlineIndex?, mirror?, details?, layer?, frame?)` | yes | (none) | Shaded, outlined shapes from a region spec in one `setPixels`; AI-area clipped (decision 31, §13). Planned: 0.6.0 Phase 1, not built yet. |
+| `draw_regions(regions, light?, outline?, outlineIndex?, mirror?, details?, layer?, frame?)` | yes | (none) | Shaded, outlined shapes from a region spec in one `setPixels`; AI-area clipped (decision 31, §13). 0.6.0 Phase 1. |
+| `check_sprite(layer?, frame?, mirror?)` | no | (none) | Read-only report of lone pixels, flat areas, near-identical touching colours and (with `mirror`) silhouette asymmetry, worst first (decision 32, §14). 0.6.0 Phase 1b. |
 
 Planned, not scheduled (decision 28): `walk_cycle(hip, knee, legs, duration?)`, one-frame front-view character
 to a 4-frame walk, refused while an AI area is set (§12).
@@ -577,12 +578,12 @@ type ClientMsg =
       2611.20628: programs beat typed pixels from 64 px up; flat fills and unreadable shapes fail most).
     - A plain limits line: hand-drawn pixels look simpler than pictures from image models (Gemini, OpenAI); for a
       detailed character or illustration Claude offers the image-model route and the import first.
-31. **`draw_regions`: shaded shapes in one call (0.6.0):** from about 48 px up, typed pixel rows drift and flat
+31. **`draw_regions`: shaded shapes in one call (0.6.0):** from about 40 px up, typed pixel rows drift and flat
     fills look poor (our 2026-12-03 test; PixelBench, arXiv 2611.20628, found programs beat typed pixels from 64 px).
     Claude describes a sprite as regions (shapes plus a ramp of existing palette indexes), and core computes the
     shading, selective outline, optional mirror and final details, like `resolvePixels`. Details in §13.
     - *One call, one undo step:* the result is one `setPixels` on a target layer/frame, `author: 'ai'`, clipped to
-      the AI area, waiting for the user lock. It only paints where regions are; nothing else is erased.
+      the AI area, waiting for the user lock. It only paints where regions are; nothing else is erased except by details (index 0 erases).
     - *Indexes, not hex:* palette changes are refused while an AI area is set, so ramps name existing palette
       slots; Claude sets the palette first with `set_palette` when it needs new colours.
     - *Shade by form, not by box:* each pixel's shade comes from its distance to the region's lit edge and far
@@ -590,6 +591,118 @@ type ClientMsg =
     - *Mirror the shapes, not the pixels:* the region map is mirrored before shading, so the light stays on one
       side. Details are not mirrored (a face may be asymmetric).
     - *The pure function lives in core* so it is tested without a server. The server only checks input and applies it.
+32. **`check_sprite`: a read-only self-check (0.6.0 Phase 1b, built):** Claude cannot see small faults in a scaled preview
+    (a stray pixel, a flat patch, two shades that read as one, a silhouette that drifted off its mirror). A tool
+    measures the frame and says what to fix, worst first, with coordinates Claude can pass to `draw_pixels`.
+    - *Origin:* the idea of measuring a frame and returning one "fix this next" list comes from pixelcore
+      (github.com/xikhar/pixelcore, MIT; its `look.mjs`/`round.mjs`). Only the idea is taken; the checks, limits and
+      code are our own and tuned for sprites, so no notice is needed.
+    - *Sprites, not scenes:* the background is usually transparent, so percentages are of opaque pixels; a pixel is
+      lone only when none of its 8 neighbours has its index (1 px outlines step diagonally); flatness counts a
+      region's inner pixels (all 4 neighbours the same index), so outlines never count as flat; symmetry compares the
+      silhouette only, because one-sided light shades the mirrored halves differently (decision 31).
+    - *Read-only:* it changes nothing, so it adds no transaction and no undo step and never waits for the user lock,
+      like `get_pixels` and `render_preview` (§4 common rules). The rules "nothing changes the document except
+      commands" and "one tool call = one transaction" are not touched.
+    - *Pure measuring in core* (`check.ts`, with the limits), so each check is tested on tiny hand-made grids; the
+      server only picks the image and words the report.
+    - *Lone limit 3%, from the manual check:* lone share measured 0.87% on the 64x64 knight, 1.37% on the
+      `draw_regions` chibi, 1.85-2.77% on the four kit chibi bases (single outline and shade steps are normal sprite
+      technique) and 9.17% on a speckled library sprite. 3% passes every hand-drawn one and still flags the speckled
+      one; 1% (the planned value) flagged good sprites. The other limits are unchanged. The kit bases' flat
+      placeholder hair cap is flagged as a flat area; that is accepted (the report gives its colour and box).
+    - *Skipped in the first version:* ramp analysis per material (core cannot tell which colours form a ramp; the
+      touching near-identical pair covers the banding case), a palette-size limit (the count is shown, not judged),
+      dithering and jaggies (line-quality) checks, all-frames checks, a region rectangle (the AI area does not limit
+      reading), and an auto-run after drawing tools. Add one only when a manual test shows a fault it would catch.
+33. **Pixel-art craft rules in `HAND_DRAWING` (0.6.0 Phase 1c, planned):** the hand-drawing block (decision 30) says
+    what to use but little about the marks themselves, so sprites still show the usual model habits: single-pixel
+    speckle and diagonals, pillow shading, unrelated darks per material, checker dither, stamped repeats.
+    - *Origin:* the craft rules in pixelcore's style guide (github.com/xikhar/pixelcore, MIT, `skills/pixelcore/references/style.md`
+      §3 one-pixel rules, §6 ramps, §8 dither, §9 silhouettes, §13 anti-defaults). Only the ideas are taken, reworded
+      for hand-drawn sprites; no text or code is copied, so no `THIRD_PARTY_NOTICES.md` row is needed. Its engine,
+      light, planes, motion and scene-subject parts do not apply to sprites and are left out.
+    - *Merged, not appended:* the block goes with every drawing prompt, so it grows by 8 lines (19 to 27);
+      overlapping lines are rewritten (ramps, outline, shading, thickness).
+    - *Symmetry, reconciled:* pixelcore lists perfect symmetry as a cliché; our front-view characters are mirrored
+      (decision 31). Rule: mirror the base in code, then break the symmetry with what differs between the sides.
+    - *Shared darks:* each material's darkest shade sits near one shared cool near-black (not `#000000`).
+      This keeps "a material's own darkest shade is its outline" (decision 30) and makes those outlines read as one
+      ink. `draw_regions` needs no change for it: ramps are palette indexes, so they can share or nearly share index 0.
+    - *`draw_regions` already fits:* its shading is one-sided (lightest at the lit edge, only the rim facing away from
+      the light darkened, §13 step 2), so it does not pillow-shade. Its tone changes sit within a few pixels of the lit
+      and far edges, so on big round shapes the bands can follow the outline; the prompt's patch rule (a few patches
+      one step up or down, by hand or in `details`) covers that. Changing the shading is not part of this step; do it
+      only if the Phase 1c manual check shows banding the prompt cannot fix.
+    - *No new `check_sprite` measure:* shared darks need to know which colours form a ramp (skipped in decision 32);
+      a pure black/white check would flag deliberate pupils and faithful recreations; checker dither stays skipped
+      (decision 32). The lone-pixel check already measures the one-pixel rule.
+    - *Left out:* a top-left highlight warning (a sprite set should share one light; `draw_regions` defaults to
+      top-left on purpose), subject placement and "cliché subjects" (the user picks the subject), ramp lengths above
+      5 (sprites, not scenes).
+    - *Text (the whole block, in `packages/server/src/prompts.ts`):*
+
+```
+Drawing by hand:
+- Method by size: up to about 40 px a text grid (draw_pixel_map) is fine. From about 40 px up, set the palette
+  first (set_palette; it is refused while the user has selected an area, then use the existing slots), then
+  build the sprite with draw_regions: shapes plus a ramp of palette indexes per material (it shades by form,
+  outlines and mirrors for you), mirror for symmetric subjects including front-view characters, and details for
+  eyes and small marks. Then fix by hand with draw_pixels or draw_pixel_map. Use a throwaway script only for
+  what regions cannot express.
+- Silhouette first: the shape alone must say what it is. Vary repeated parts (hair locks, spikes, leaves) in size
+  and spacing; no stamped copies.
+- Mirror whatever is symmetric: a front-view character's head, face, eyes and body, items, icons. Draw the
+  lit half and mirror it in code (draw_regions has a mirror option; hand-typed rows drift), then break the
+  symmetry with what differs between the sides (hair parting, a held item, a turned pose); light from one side.
+- Each material gets a ramp of 3-5 shades; every pixel takes one of them (never mix a colour between two shades).
+  Hue-shift it: darks cooler, lights warmer, most saturated in the middle. Every material's darkest shade sits
+  near one shared cool near-black (not #000000), so the darks tie the materials together. No pure black-and-white,
+  console or rainbow palettes unless the brief or image asks for them.
+- A material's own darkest shade is its outline, unless the style asks for a dark outline. Effects, ground and
+  sky get no outline. Shiny materials (metal, glass, gems) get a specular highlight on the lit side.
+- Shade by form: not one even gradient across a part (diagonal bands), not a pillow (each shape dark at the rim and
+  light in the middle), and no tone bands that trace the outline. Break up big areas with a few clusters one shade
+  lighter or darker, not scattered noise; no large flat fills. Dither only where two shades meet, never a surface.
+- Draw marks as groups and runs of 2-3 px (a crack steps down in 2 px runs, not a one-pixel diagonal); a 1 px
+  line only when continuous (a strap, a straw); single pixels only for points of light (eye glints, stars) and a
+  nose dot. Curves are even pixel steps. Main parts (limbs, handles, blades) are at least 3 px thick.
+- render_preview after each big step. Before the final render_preview run check_sprite (with mirror for symmetric
+  subjects) and fix what it reports that is not deliberate. This counts toward the one or two fix passes, then
+  stop: more redraws are not better.
+```
+34. **Uneven grids in `import_pixel_art` (0.6.0 Phase 1d, planned):** most users have no local image model, so "make a
+    pixel-art picture in Gemini or ChatGPT, then import it" is the main route to detailed art (decision 30's limits
+    line). Those pictures only look like pixel art: cell widths vary along a row (7, 8, 8, 7, 9 px), the lines drift
+    across the picture, cell borders are blurred, and there are hundreds of near-identical colours. Decision 21 looks
+    for one even grid; when it fails the import is "fitted" (scaled smoothly to 256 px), which the user found soft and
+    muddy. This extends decision 21; details in §15.
+    - *Uneven grid:* per axis, the cell borders are cut where the edge profile (the colour change summed over each
+      column or row, the profile decision 21 already uses) is strongest, with each cell between 0.75 and 1.25 times a
+      mean cell width. The cuts for one mean width are found together (best total over the axis, not one cut at a
+      time), so one wrong cut does not push the rest off. Columns and rows are fitted separately.
+    - *Which grid:* the even grid of decision 21 first, unchanged. The uneven grid replaces it only when its cells are
+      clearly cleaner (inner colour spread under half the even grid's), and is used on its own when no even grid is
+      found. Neither: `fitted`, as before. `pixelSize` still forces an even grid.
+    - *Not a false grid on photos:* the uneven grid needs at least 8 edge lines per axis, cells of at least 5 px,
+      cuts that cover 90 % of the edge strength and sit on clearly stronger edges than average, similar mean widths
+      on both axes, and the same uniform-cell test as decision 21. Otherwise no grid, so a photo is still `fitted`.
+    - *Reported as found, not approximate:* `how` stays `'detected'` (a real grid was found, and the result is one
+      colour per drawn cell). `PixelArt.grid` keeps `size` (the mean cell width), `x` and `y` (the first cut), and gets
+      an optional `cuts` (cell borders per axis) only for uneven grids, so existing callers keep working. The tool
+      says "uneven grid, about 7.6 px per art pixel"; the editor dialog adds "(uneven grid)".
+    - *Colour per cell:* unchanged in kind: the most common 4-bit bucket of the cell's inner part (a 22 % margin on
+      each side of the cell's own width), which already ignores blurred borders. New: before the median cut, colours
+      within 24 (RGB distance) of a more common colour are merged into it (most common first, no chains), so a flat
+      area comes out as one colour instead of two or three alternating near-copies. This applies to every import.
+    - *Origin:* the ideas of an elastic grid fitted to drawn cell edges and of a dominant colour per cell come from
+      unfake.js (github.com/jenissimo/unfake.js, MIT) and proper-pixel-art (github.com/KennethJAllen/proper-pixel-art,
+      MIT: grid lines from edges, missing lines filled evenly and nudged to profile peaks). Only ideas are taken; the
+      fit, limits and code are our own, so no `THIRD_PARTY_NOTICES.md` row. Nothing from their WASM or quantiser
+      dependencies is added; no new dependency at all.
+    - *Left out:* curved or skewed grids (cuts are one set per axis for the whole picture, not per region), uneven
+      cells under 5 px (the even grid handles small cells), a tool option to turn the uneven grid off, Hough lines or
+      edge detectors, colour merging in Oklab, and any change to background removal, cleanup or the palette size.
 
 ## 7. Editor (`packages/editor`)
 
@@ -1160,5 +1273,139 @@ shape list, too many regions, shapes, points or details, a non-finite or out-of-
 **Tool.** `draw_regions(regions, light?, outline?, outlineIndex?, mirror?, details?, layer?, frame?)` checks the spec
 with zod (the limits above), calls `regionPixels` with the current palette length, and applies one
 `setPixels` through the usual drawing path (AI-area clip, user lock, locked-layer error, `author: 'ai'`). Result:
-`ok: painted <r> regions, <n> pixels`. The `HAND_DRAWING` prompt block will point to it for bigger sprites
-(0.6.0 Phase 1; not built yet).
+`ok: painted <r> region(s) (<n> pixels changed)`, the usual drawing-tool text. The `HAND_DRAWING` prompt block points to it from about 40 px up (0.6.0 Phase 1).
+
+## 14. Sprite check (`check_sprite`, decision 32)
+
+```ts
+// core/src/check.ts (pure), exported from index.ts
+export const CHECK_LIMITS = { lonePercent: 3, loneMin: 4, flatPercent: 10, flatMin: 36, closeColor: 0.04, asymPercent: 2, asymMin: 4 };
+export interface Problem { kind: 'floating' | 'lone' | 'flat' | 'close' | 'asymmetric'; score: number }
+export interface SpriteCheck {
+  opaque: number;                                    // pixels with index != 0
+  colorsUsed: number; paletteSize: number;
+  lone: { x: number; y: number; index: number; floating: boolean }[];   // floating ones first, then row order
+  flat: { index: number; inner: number; x: number; y: number; w: number; h: number } | null;  // largest by inner px; box of the whole region
+  closeColors: { a: number; b: number; distance: number }[];   // touching pairs under the limit, closest first
+  asymmetric?: { axis: number; points: { x: number; y: number }[] }; // only with opts.mirror
+  problems: Problem[];                               // only checks over their limit, highest score first
+}
+export function checkImage(img: Image, palette: Hex[], opts?: { mirror?: number }): SpriteCheck;
+// render.ts, next to render(): topmost visible non-zero index per pixel (what render_preview shows, as indexes)
+export function flattenFrame(sprite: Sprite, frame: number): Image;
+```
+
+Checks (index 0 is transparent and never checked):
+- **Lone:** an opaque pixel with no 8-neighbour of the same index (off-canvas counts as different). `floating`: all 8
+  neighbours transparent or off-canvas. Floating pixels are a subset of lone: counted in the lone total, listed
+  once, in their own problem. Problem `lone` when the count is over `max(loneMin, lonePercent% of opaque)`;
+  problem `floating` whenever there is one (eyes and glints are never floating; sparkles may be, the report says so).
+- **Flat:** 4-connected one-index regions; a region's inner pixels have all 4 neighbours in it. The largest by inner
+  count is reported; problem when inner is over `max(flatMin, flatPercent% of opaque)`.
+- **Close colours:** used index pairs that touch (4-neighbours somewhere) whose Oklab distance is under `closeColor`.
+  Oklab is computed in our own code from the published formula (sRGB to linear, two 3x3 matrices, cube root).
+- **Asymmetric** (only with `mirror`, the vertical axis in `draw_regions` `mirror.at` units: pixel x mirrors to
+  `2*mirror - 1 - x`): an opaque pixel whose mirror is transparent or off-canvas; each pair reported once, as the
+  opaque pixel. Problem when the count is over `max(asymMin, asymPercent% of opaque)`.
+- `score` = value / limit (floating: its count; close: `closeColor` / smallest distance, the distance floored at
+  1e-6 so identical touching colours always rank first), so the report lists the biggest problem first.
+- Errors (thrown): `mirror` not finite or not a whole or half pixel (the tool accepts -512..768, like
+  `draw_regions` `mirror.at`). An empty image is not an error (`opaque: 0`,
+  no problems).
+
+**Tool.** `check_sprite(layer?, frame?, mirror?)`: no `layer` checks `flattenFrame` of the frame (all visible layers);
+with `layer` (an id or a name) only that layer's cel (hidden or locked layers can be checked). Frame defaults to the
+current frame. Read-only: no transaction, no lock wait. Text result, at most about 15 lines; coordinates as `x,y`, at
+most 20 per list, then `(+N more)`; close pairs at most 5, then `(+N more)`. The lone line prints the effective
+limit (`max(loneMin, lonePercent%)` as a percent of opaque):
+
+```
+check_sprite: frame 0, all visible layers, 812 opaque px, 14 of 24 palette colours
+1. 2 floating pixels (no opaque neighbour): 3,4 60,2. Erase them unless they are deliberate sparkles.
+2. 40 lone pixels (4.9%, limit 24.5 px): 10,12 11,30 ... (+3 more). Eyes, glints and highlights can be deliberate;
+   give the rest a neighbour's index with draw_pixels.
+3. Flat area: index 7 (#3a5fcd), 140 inner px, box 20,30 16x15. Shade it by form or break it up.
+4. Touching colours that read as one: 5 (#.....) and 6 (#.....). Merge them or move them apart in the ramp.
+5. Silhouette not symmetric about x=32: 12 px, e.g. 40,18 41,18 ... Mirror the shape unless the difference is deliberate.
+```
+No problems: only the `ok: no problems found (<opaque> opaque px, <used> of <size> colours, lone <n>, largest flat
+area <inner> px)` line, without the header. Empty: `ok: nothing to check, the frame is empty`. Limits were tuned once
+by a manual check (decision 32) and are fixed; there is no option for them.
+
+## 15. Uneven grids in the pixel-art import (decision 34)
+
+```ts
+// core/src/pixelart.ts
+export interface Grid {
+  size: number; x: number; y: number;          // as before; for an uneven grid: mean cell width, first cuts
+  cuts?: { x: number[]; y: number[] };         // uneven grid only: cell borders in image px, ascending; cell i = [c[i], c[i+1])
+}
+// PixelArt.grid, PixelArtOptions.detected and detectGrid's result use Grid (old values stay valid).
+export function detectGrid(img: Rgba): Grid | null;
+// internal
+function elasticAxis(sig: Float64Array): { cuts: number[]; size: number } | null;
+function fitCuts(s: Float64Array, p: number, base: number, mean: number): number[];
+function cutsSpread(img: Rgba, xs: number[], ys: number[]): number;  // replaces cellSpread
+function evenCuts(size: number, offset: number, length: number): number[];
+```
+
+A cut at position i is the border between image pixels i-1 and i.
+
+**One axis (`elasticAxis`)**, on the edge profile `edges(img, axis)`:
+1. Smooth it with weights 1, 2, 1 (a blurred border or a line that drifts by 1 px becomes one peak). `mean` = its
+   mean, `base` = its median. Edge lines: local peaks (at least the left neighbour, above the right one) above `mean`.
+   Fewer than 8: no grid.
+2. For each mean width p from 5 to min(64, length / 8), in steps of 0.25: `fitCuts`, then `coverage` = the summed
+   profile at edge lines that are cuts / the summed profile at all edge lines. Keep the largest p with coverage at
+   least 0.9. (Half the true width covers every line too but is smaller; double or 1.5 times it cannot fit single
+   cells, so it misses lines.) None: no grid.
+3. Refine: p = the mean gap between consecutive cuts that are both edge lines (when there are at least 3), then
+   `fitCuts` again with it. The largest passing p can sit up to a third above the true width, which would put too few
+   cells into flat stretches; the refit fixes that.
+4. Contrast: the mean profile at the cuts must be at least 1.5 times `mean`, else no grid.
+5. Border cells: add 0 in front when the first cut is more than p / 2 in, and the length at the end likewise.
+
+**`fitCuts`** (dynamic programming over the axis): cell widths are whole pixels from max(2, ceil(0.75 p)) to
+floor(1.25 p). Each cut earns `profile - base` and pays `4 * mean * ((width - p) / p)^2` for the cell it closes.
+The first cut may be anywhere up to the largest width from the start, the last within the largest width of the
+end. Take the best total, then walk back. The earning is relative to the median so that flat stretches neither
+crowd nor stretch the cells; there the penalty spaces them about p apart.
+
+**Both axes (`detectGrid`):** the existing even-grid search (decision 21) runs first, unchanged, as `evenGrid`. Then
+`elasticAxis` on columns and rows. The uneven grid is a candidate when both axes have one, their widths are within
+a factor 1.25 of each other, and its cells pass decision 21's test: `cutsSpread < 400` and (under half the spread
+with every other cut, or under 4). Result: no candidate, the even grid (or null); no even grid, the candidate;
+both, the candidate only if its spread is under half the even grid's (`cutsSpread` with `evenCuts`). `size` is the
+mean of both axes' p, rounded to 0.01.
+
+**Cells (`pixelArtFromImage`):** the cell loop works on border lists. Even grid: `OX + k * P` for k = 0..cols as
+today. Uneven: `grid.cuts`. Each cell's inner part is its own width and height minus 22 % on each side (none under
+3 px), the most common 4-bit bucket wins, as before.
+
+**Palette:** before the median cut, the colour histogram is merged: most common colour first, every colour within
+24 (RGB distance) of a kept colour joins it, and a kept colour becomes the count-weighted mean of its members. The
+median cut and the accent pass then run on the merged colours.
+
+**Report:** `import_pixel_art` says `ok: uneven grid, about <size> px per art pixel -> <w>x<h> sprite ...` (an even grid
+keeps `grid <size> px per art pixel`). An uneven grid whose art is over 256 px is fitted like an even one
+(`fittedBecause: 'too big'`).
+
+Constants (0.75, 1.25, 0.9, 1.5, 4, 5 px, 8 lines, merge 24) are tuned once on the test fixtures and the manual
+check, then fixed; there is no option for them. Record changed values here.
+
+**Tuned values and additions (core, Phase 1d).** Constants 0.75, 1.25, 0.9, 1.5, 4, 5 px, 8 lines and merge 24 are
+unchanged. What the fixtures needed beyond the text above (a blurred border is a plateau in the profile, so the peak
+wanders by up to 2 px):
+- Edge lines: of peaks within 2 px of each other only the strongest stays.
+- A line counts as covered (step 2) and as "an edge line" (step 3) when a cut is within 2 px of it, not only on it.
+- After the refit, each cut moves to the centre of mass (profile minus `base`, clipped at 0) of the profile within
+  2 px of it. Without this the 10-14 px, 5x5-blur fixture failed to fit; with it 10 of 12 seeds pass both fixtures
+  (the other two: one cell takes a mixed colour from its bucket; one cut lands 6 px off).
+
+**QA fixes (core, Phase 1d).** (1) Step 3 repeats: p = the mean gap of on-line cuts, refit, until p moves by less than 0.05
+(at most 4 rounds); the largest passing p can overshoot and drop a real cut. (2) p never goes under 5. (3) Contrast uses
+the median of the profile at the cuts (not the mean), at least 60 % of the cuts must lie within 2 px of an edge line,
+and any gap over 1.5 p after the centre-of-mass snap means no grid (a cut was lost). This keeps flat tiles with thin
+grout from being read as an uneven grid. (4) The near-colour merge (24) runs only when the image has more distinct
+colours than `maxColors` (a noisy source); a clean sprite keeps every shade, so exact imports are unchanged.
+Seeds 1-30: 6-9 px (blurred and sharp) 0 failures, 10-14 px 1 (seed 2, one mixed cell colour), 5-7 px 2 (safe: no grid).

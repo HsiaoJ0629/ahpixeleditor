@@ -1,4 +1,4 @@
-import { getCel, type Sprite } from './model.js';
+import { createImage, getCel, type Image, type Sprite } from './model.js';
 
 /** RGBA pixels of one frame: visible layers bottom to top, index 0 transparent. */
 export function render(sprite: Sprite, frame: number): Uint8ClampedArray {
@@ -13,6 +13,17 @@ export function render(sprite: Sprite, frame: number): Uint8ClampedArray {
       const [r, g, b] = rgb[idx];
       out.set([r, g, b, 255], i * 4);
     }
+  }
+  return out;
+}
+
+/** One frame as palette indexes: the topmost visible non-zero index per pixel (what `render` shows). */
+export function flattenFrame(sprite: Sprite, frame: number): Image {
+  const out = createImage(sprite.width, sprite.height);
+  for (const layer of sprite.layers) {
+    if (!layer.visible) continue;
+    const { pixels } = getCel(sprite, layer.id, frame).image;
+    for (let i = 0; i < pixels.length; i++) if (pixels[i] !== 0) out.pixels[i] = pixels[i];
   }
   return out;
 }

@@ -42,8 +42,8 @@ contains none of its code.
 Claude draws by hand with pixel tools, so its sprites look simpler than pictures from Gemini, OpenAI or other
 image models.
 
-- Hand-drawn suits icons, items, tiles and simple sprites up to about 48 px. Bigger sprites are built from
-  shapes and rules, and look plainer than generated art.
+- Hand-drawn suits icons, items, tiles and simple sprites up to about 40 px. Bigger sprites are built from
+  shaded shapes (`draw_regions`), and look plainer than generated art.
 - For illustration quality (a detailed character or scene), generate the picture with an image model, then
   bring it in with **Import pixel art…** or `import_pixel_art`. Claude can write the prompt for you with the
   `pixel_art_from_idea` prompt.
@@ -243,11 +243,13 @@ pastes the parts with `paste_sprite`, draws the outfit on its own layer, and rec
 | `get_sprite_info()` | Size, palette, layers, frames, current layer/frame |
 | `set_palette(colors)` / `set_palette_color(index, color)` | Change the palette |
 | `draw_pixel_map(x, y, rows, legend)` | Draw a text grid; the main drawing tool |
+| `draw_regions(regions, light?, outline?, outlineIndex?, mirror?, details?)` | Shaded, outlined shapes (ellipse, rect, polygon, stroke) with a palette ramp each, optional mirror and detail pixels, in one undo step; for sprites of about 40 px and up |
 | `draw_pixels(points)`, `line(...)`, `rect(...)`, `fill(x, y, index)` | Basic drawing |
 | `add_layer(name)`, `select_layer(layer)`, `rename_layer(layer, name)`, `move_layer(layer, index)`, `delete_layer(layer)` | Layers (index 0 is the bottom) |
 | `add_frame(duration?, copy?)`, `select_frame(index)`, `set_frame_duration(index, duration)` | Frames |
 | `export_sprite_sheet(path, scale?)` | Save all frames side by side as one PNG |
 | `get_pixels(layer?, frame?)` | Read a layer back as a text grid |
+| `check_sprite(layer?, frame?, mirror?)` | Read-only self-check: lone and floating pixels, flat areas, touching colours that read as one, silhouette asymmetry (with `mirror`); worst first, with coordinates |
 | `render_preview(scale?)` | PNG preview of the current frame |
 | `undo()` | Undo the newest step |
 | `export_png(path, scale?)` | Save the current frame as a PNG |
