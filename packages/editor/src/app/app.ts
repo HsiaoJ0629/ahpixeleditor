@@ -1,22 +1,18 @@
 import { Component, computed, effect, ElementRef, HostListener, signal, untracked, viewChild } from '@angular/core';
-import { getCel, ANCHORS, deserializeSprite, detectGrid, normalizeKeyword, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
-import { frameAt, libPasteCmds, parseAnchors, type Anchors, maxZoom, onionFrames, segment, stepZoom, strokeCmd, zoomFor } from './logic';
+import { ANCHORS, deserializeSprite, detectGrid, normalizeKeyword, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
+import { addColorCmd, BRUSH_MAX, clampBrush, frameAt, parseHex, libPasteCmds, linePoints, paintPoints, parseAnchors, pickVisible, ShapeDrag, SHORTCUTS, stamp, type Anchors, maxZoom, onionFrames, stepZoom, strokeCmd, type Tool, zoomFor } from './logic';
 import { Store } from './store';
-
-type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'select';
 
 @Component({
   selector: 'app-root',
   templateUrl: './app.html',
 })
 export class App {
-  readonly tools: { id: Tool; label: string; key: string }[] = [
-    { id: 'pencil', label: 'Pencil', key: 'B' },
-    { id: 'eraser', label: 'Eraser', key: 'E' },
-    { id: 'fill', label: 'Fill', key: 'G' },
-    { id: 'picker', label: 'Picker', key: 'I' },
-    { id: 'select', label: 'Select AI area', key: 'M' },
-  ];
+  readonly tools = SHORTCUTS.filter((s) => s.tool).map((s) => ({ id: s.tool!, label: s.action.replace(/ \(.*/, ''), key: s.keys }));
+  readonly shortcuts = SHORTCUTS;
+  readonly brush = signal(1);
+  readonly filled = signal(false);
+  readonly maxBrush = BRUSH_MAX;
   readonly tool = signal<Tool>('pencil');
   readonly colorIndex = signal(1);
   readonly layerSel = signal(''); // '' = top layer until the user picks one
@@ -26,7 +22,8 @@ export class App {
   readonly onion = signal(false);
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
-  private stroke: { last: Point; points: PixelPoint[] } | null = null;
+  private stroke: { last: Point; cells: Point[] } | null = null;
+  private shape: ShapeDrag | null = null;
   private dragStart: Point | null = null;
   readonly dragRect = signal<Rect | null>(null); // selection being dragged, before the server has it
   // ---- pan (view-only): hold Space or use the middle button, then drag to scroll the stage
@@ -36,6 +33,7 @@ export class App {
   readonly panX = signal(0); // canvas offset from the centre of the stage, in screen px; free, not limited by scrolling
   readonly panY = signal(0);
   private wantNewLayer = false;
+  private wantColor = false; // "+" pressed: select the new slot when the server echoes it
   private off: OffscreenCanvas | null = null;
   readonly hasAi = computed(() => this.store.history().some((h) => h.author === 'ai'));
 
@@ -66,6 +64,7 @@ export class App {
     store.onApplied = (tx) => {
       if (tx.author !== 'user') return;
       this.preview.set([]);
+      if (this.wantColor && tx.cmds.some((c) => c.type === 'setPalette')) { this.wantColor = false; this.colorIndex.set(this.store.sprite!.palette.colors.length - 1); }
       const added = tx.cmds.find((c) => c.type === 'addLayer');
       if (added && this.wantNewLayer) { this.wantNewLayer = false; this.layerSel.set(added.id); }
     };
@@ -196,51 +195,70 @@ export class App {
       this.dragRect.set(rectOf(p, p));
       return;
     }
-    if (tool === 'picker') {
-      const img = getCel(s, layer.id, frame).image;
-      if (p.x >= 0 && p.y >= 0 && p.x < s.width && p.y < s.height) this.colorIndex.set(img.pixels[p.y * s.width + p.x]);
-      return;
-    }
+    if (tool === 'picker' || e.altKey) { this.colorIndex.set(pickVisible(s, frame, p.x, p.y)); return; } // Alt+click picks with any tool
     if (layer.locked) { this.store.error.set(`layer "${layer.name}" is locked`); return; }
     if (tool === 'fill') {
       this.submit(`fill ${p.x},${p.y} #${this.colorIndex()}`, [{ type: 'fill', layerId: layer.id, frame, x: p.x, y: p.y, index: this.colorIndex() }]);
       return;
     }
     (e.target as Element).setPointerCapture(e.pointerId);
+    if (tool === 'line' || tool === 'rect' || tool === 'ellipse') {
+      this.shape = new ShapeDrag(this.store, { tool, layerId: layer.id, frame, index: this.colorIndex(), brush: this.brush(), filled: this.filled(), w: s.width, h: s.height }, p);
+      this.preview.set(this.shape.points());
+      return;
+    }
     this.store.send({ type: 'lock' });
-    const points = segment(s, layer.id, frame, p, p, this.index());
-    this.stroke = { last: p, points };
-    this.preview.set(points);
+    this.stroke = { last: p, cells: linePoints(p, p) };
+    this.preview.set(this.strokePoints());
+  }
+
+  private strokePoints(): PixelPoint[] {
+    const s = this.store.sprite!;
+    return paintPoints(stamp(this.stroke!.cells, this.brush()), this.index(), s.width, s.height);
   }
 
   move(e: PointerEvent): void {
     const s = this.store.sprite, layer = this.layer();
     if (this.dragStart && s) { this.dragRect.set(rectOf(this.dragStart, this.cell(e))); return; }
+    if (this.shape) { this.shape.move(this.cell(e), e.shiftKey); this.preview.set(this.shape.points()); return; }
     if (!this.stroke || !s || !layer) return;
     const p = this.cell(e);
     if (p.x === this.stroke.last.x && p.y === this.stroke.last.y) return;
-    this.stroke.points.push(...segment(s, layer.id, this.frame(), this.stroke.last, p, this.index()));
+    this.stroke.cells.push(...linePoints(this.stroke.last, p));
     this.stroke.last = p;
-    this.preview.set([...this.stroke.points]);
+    this.preview.set(this.strokePoints());
   }
 
-  up(): void {
+  up(): void { this.endDrag(true); }
+
+  /** Ends whatever drag is running; does nothing when none is, so the lostpointercapture after a pointerup is harmless.
+   *  commit false (pointercancel) sends nothing but the unlock. Also called when the window loses focus. */
+  endDrag(commit: boolean): void {
     const drag = this.dragRect();
     if (this.dragStart) {
       this.dragStart = null;
       this.dragRect.set(null);
-      this.store.send({ type: 'select', rect: drag }); // the server clamps it to the sprite
+      if (commit) this.store.send({ type: 'select', rect: drag }); // the server clamps it to the sprite
+      return;
+    }
+    if (this.shape) { // submit goes before the unlock inside finish; the preview stays until the server echoes it
+      const sh = this.shape;
+      this.shape = null;
+      if (commit) this.submitShape(sh); else { sh.cancel(); this.preview.set([]); }
       return;
     }
     const layer = this.layer();
-    if (!this.stroke || !layer) return;
-    const { points } = this.stroke;
+    if (!this.stroke) return;
+    const points = commit && layer ? this.strokePoints() : [];
     this.stroke = null;
     // Submit before unlocking, so a waiting AI call cannot slip in ahead of the stroke.
     // Preview stays until the server echoes the stroke back (store.onApplied).
-    if (points.length) this.submit(`${this.tool()} x${points.length} #${this.index()}`, [strokeCmd(points, layer.id, this.frame())]);
+    if (!points.length) this.preview.set([]);
+    if (points.length) this.submit(`${this.tool()} x${points.length} #${this.index()}`, [strokeCmd(points, layer!.id, this.frame())]);
     this.store.send({ type: 'unlock' });
   }
+
+  private submitShape(sh: ShapeDrag): void { this.store.error.set(null); sh.finish(); if (!sh.points().length) this.preview.set([]); }
 
   private index(): number { return this.tool() === 'eraser' ? 0 : this.colorIndex(); }
 
@@ -250,6 +268,24 @@ export class App {
   }
 
   // ---- panels
+
+  private readonly helpDlg = viewChild.required<ElementRef<HTMLDialogElement>>('helpDlg');
+  openHelp(): void { this.helpDlg().nativeElement.showModal(); }
+  setBrush(v: string): void { const n = clampBrush(v); if (n) this.brush.set(n); }
+
+  /** "#rrggbb" or "rrggbb" typed in the hex box sets the current slot (nothing sent if invalid or unchanged). */
+  setHex(v: string): void {
+    const c = parseHex(v);
+    if (c && this.colorIndex() > 0 && c !== this.palette()[this.colorIndex()].toLowerCase()) this.editColor(this.colorIndex(), c);
+  }
+
+  /** "+": a new palette slot holding the current colour, which becomes the current one. */
+  addColor(): void {
+    const cmd = addColorCmd(this.palette(), this.colorIndex());
+    if (!cmd) { if (this.palette().length >= 256) this.store.error.set('the palette is full (256 colours)'); return; }
+    this.wantColor = true;
+    this.submit('add palette colour', [cmd]);
+  }
 
   editColor(index: number, color: string): void {
     this.submit(`palette #${index} = ${color}`, [{ type: 'setPaletteColor', index, color }]);
@@ -574,20 +610,25 @@ export class App {
   panUp(): void { this.pan = null; this.panning.set(false); }
 
   @HostListener('window:keyup', ['$event'])
-  keyUp(e: KeyboardEvent): void { if (e.key === ' ') this.spaceHeld.set(false); }
+  keyUp(e: KeyboardEvent): void {
+    if (e.key === ' ') this.spaceHeld.set(false);
+    if (e.key === 'Shift' && this.shape) { this.shape.setShift(false); this.preview.set(this.shape.points()); }
+  }
   @HostListener('window:blur')
-  blur(): void { this.spaceHeld.set(false); } // a keyup we never saw (switched windows)
+  blur(): void { this.spaceHeld.set(false); this.endDrag(true); } // a keyup we never saw (switched windows)
 
   @HostListener('window:keydown', ['$event'])
   key(e: KeyboardEvent): void {
-    if (this.tab() === 'library' || (e.target as Element).closest('input, textarea') || e.altKey) return;
+    if (this.tab() === 'library' || (e.target as Element).closest('dialog, textarea, input:not([type=checkbox], [type=color])') || e.altKey) return;
+    if (e.key === 'Shift' && this.shape) { this.shape.setShift(true); this.preview.set(this.shape.points()); return; }
     if (e.key === ' ') {
-      if ((e.target as Element).closest('button, select, textarea, [contenteditable]')) return; // keep Space for the focused control
+      if ((e.target as Element).closest('button, select, input, textarea, [contenteditable]')) return; // keep Space for the focused control
       e.preventDefault(); // no page scroll
-      if (!this.stroke && !this.dragStart) this.spaceHeld.set(true);
+      if (!this.stroke && !this.dragStart && !this.shape) this.spaceHeld.set(true);
       return;
     }
     const k = e.key.toLowerCase();
+    if (k === 'escape' && this.shape) { this.shape.cancel(); this.shape = null; this.preview.set([]); return; }
     if (k === 'escape' && (this.store.selection() || this.dragStart)) {
       this.dragStart = null; // so the pointerup of a drag in progress doesn't set it again
       this.dragRect.set(null);
@@ -606,6 +647,9 @@ export class App {
     if (k === '+' || k === '=') { this.zoomBy(1); return; }
     if (k === '-') { this.zoomBy(-1); return; }
     if (k === '0') { this.fit(); return; }
+    if (k === 'f') { this.filled.update((f) => !f); return; }
+    if (k === '[' || k === ']') { this.brush.update((b) => Math.max(1, Math.min(BRUSH_MAX, b + (k === ']' ? 1 : -1)))); return; }
+    if (e.key === '?') { this.helpDlg().nativeElement.showModal(); return; }
     const t = this.tools.find((t) => t.key.toLowerCase() === k);
     if (t) this.tool.set(t.id);
   }

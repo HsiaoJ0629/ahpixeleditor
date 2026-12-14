@@ -1,5 +1,5 @@
 // Pure editor logic (no Angular, no DOM), so vitest can test it.
-import { pasteCmds, resolvePixels, type Cmd, type PixelPoint, type Point, type Sprite } from '@ahpixeleditor/core';
+import { getCel, pasteCmds, resolvePixels, type ClientMsg, type Cmd, type PixelPoint, type Point, type Sprite } from '@ahpixeleditor/core';
 
 export type Anchors = Record<string, [number, number]>;
 /** Anchors of chibi girl (base) (design.md §12): head is the same on every kit base; hands within a pixel or two,
@@ -104,4 +104,163 @@ export function stepZoom(z: number, dir: 1 | -1, sprite: Pick<Sprite, 'width' | 
   z = Math.min(z, max);
   const levels = ZOOM_LEVELS.filter((l) => l <= max);
   return (dir > 0 ? levels.find((l) => l > z) : [...levels].reverse().find((l) => l < z)) ?? z;
+}
+
+// ---- drawing tools (0.6.0, design.md decision 29 and section 7 "Tools")
+
+export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'ellipse' | 'fill' | 'picker' | 'select';
+export const BRUSH_MAX = 8;
+
+/** The one key table: the key handler and the shortcut dialog both read it. Tool rows need a single-character key. */
+export const SHORTCUTS: { keys: string; action: string; tool?: Tool }[] = [
+  { keys: 'B', action: 'Pencil', tool: 'pencil' },
+  { keys: 'E', action: 'Eraser', tool: 'eraser' },
+  { keys: 'L', action: 'Line (Shift: 0, 45 or 90 degrees)', tool: 'line' },
+  { keys: 'R', action: 'Rectangle (Shift: square)', tool: 'rect' },
+  { keys: 'O', action: 'Ellipse (Shift: circle)', tool: 'ellipse' },
+  { keys: 'G', action: 'Fill', tool: 'fill' },
+  { keys: 'I', action: 'Picker', tool: 'picker' },
+  { keys: 'M', action: 'Select AI area', tool: 'select' },
+  { keys: 'F', action: 'Rectangle and ellipse: outline or filled' },
+  { keys: '[', action: 'Smaller brush' },
+  { keys: ']', action: 'Bigger brush' },
+  { keys: 'Alt+click', action: 'Pick a colour with any drawing tool' },
+  { keys: 'Esc', action: 'Cancel a shape drag, or clear the AI area' },
+  { keys: 'Ctrl+Z', action: 'Undo' },
+  { keys: 'Ctrl+Y', action: 'Redo (also Ctrl+Shift+Z)' },
+  { keys: '+', action: 'Zoom in (also Ctrl++)' },
+  { keys: '-', action: 'Zoom out (also Ctrl+-)' },
+  { keys: '0', action: 'Fit and centre (also Ctrl+0)' },
+  { keys: 'Space', action: 'Hold and drag to move the canvas' },
+  { keys: '?', action: 'This list' },
+];
+
+/** The brush: a size x size square around each point (centred for odd sizes, the point is the top-left cell for even
+ *  sizes). Each pixel once; not clipped. */
+export function stamp(points: Point[], size: number): Point[] {
+  const lo = size % 2 ? -(size - 1) / 2 : 0, seen = new Set<string>(), out: Point[] = [];
+  for (const p of points) for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) {
+    const q = { x: p.x + lo + dx, y: p.y + lo + dy }, k = `${q.x},${q.y}`;
+    if (!seen.has(k)) { seen.add(k); out.push(q); }
+  }
+  return out;
+}
+
+/** Cells of a straight line, ends included (Bresenham), not clipped. Snap: the end moves to the nearest of 0, 45 or 90 degrees. */
+export function linePoints(a: Point, b: Point, snap = false): Point[] {
+  let dx = b.x - a.x, dy = b.y - a.y;
+  if (snap) {
+    const ax = Math.abs(dx), ay = Math.abs(dy), deg = (Math.atan2(ay, ax) * 180) / Math.PI;
+    if (deg < 22.5) dy = 0;
+    else if (deg > 67.5) dx = 0;
+    else { const m = Math.max(ax, ay); dx = Math.sign(dx) * m; dy = Math.sign(dy) * m; }
+  }
+  const out: Point[] = [], n = Math.max(Math.abs(dx), Math.abs(dy));
+  let x = a.x, y = a.y, err = Math.abs(dx) - Math.abs(dy);
+  const sx = Math.sign(dx), sy = Math.sign(dy);
+  for (let i = 0; ; i++) {
+    out.push({ x, y });
+    if (i === n) break;
+    const e2 = 2 * err;
+    if (e2 > -Math.abs(dy)) { err -= Math.abs(dy); x += sx; }
+    if (e2 < Math.abs(dx)) { err += Math.abs(dx); y += sy; }
+  }
+  return out;
+}
+
+/** Corners of the box dragged from a to b; `square` makes the sides equal, growing towards b. */
+function box(a: Point, b: Point, square: boolean): { x0: number; y0: number; x1: number; y1: number } {
+  let { x: bx, y: by } = b;
+  if (square) {
+    const m = Math.max(Math.abs(bx - a.x), Math.abs(by - a.y));
+    bx = a.x + (bx < a.x ? -m : m);
+    by = a.y + (by < a.y ? -m : m);
+  }
+  return { x0: Math.min(a.x, bx), y0: Math.min(a.y, by), x1: Math.max(a.x, bx), y1: Math.max(a.y, by) };
+}
+
+/** Cells of a rectangle dragged corner to corner: just the 1 px outline, or every cell. */
+export function rectPoints(a: Point, b: Point, filled: boolean, square = false): Point[] {
+  const { x0, y0, x1, y1 } = box(a, b, square), out: Point[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (filled || x === x0 || x === x1 || y === y0 || y === y1) out.push({ x, y });
+  }
+  return out;
+}
+
+/** Cells of the ellipse that fits the box dragged from a to b (`circle`: equal sides). A cell is in when its centre is
+ *  inside the ellipse, so the shape is symmetric on both axes; the outline is the in-cells touching an out-cell by an edge. */
+export function ellipsePoints(a: Point, b: Point, filled: boolean, circle = false): Point[] {
+  const { x0, y0, x1, y1 } = box(a, b, circle), w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < w && j < h
+    && ((i + 0.5 - w / 2) / (w / 2)) ** 2 + ((j + 0.5 - h / 2) / (h / 2)) ** 2 <= 1;
+  const out: Point[] = [];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    if (inside(i, j) && (filled || !inside(i - 1, j) || !inside(i + 1, j) || !inside(i, j - 1) || !inside(i, j + 1))) out.push({ x: x0 + i, y: y0 + j });
+  }
+  return out;
+}
+
+/** The colour you see at (x, y): the topmost visible layer with a non-transparent pixel in `frame`; 0 if none or off the canvas. */
+export function pickVisible(sprite: Sprite, frame: number, x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= sprite.width || y >= sprite.height) return 0;
+  for (let i = sprite.layers.length - 1; i >= 0; i--) {
+    const l = sprite.layers[i];
+    if (!l.visible) continue;
+    const v = getCel(sprite, l.id, frame).image.pixels[y * sprite.width + x];
+    if (v) return v;
+  }
+  return 0;
+}
+
+/** Cells to paint, clipped to the canvas, with a colour index. */
+export function paintPoints(cells: Point[], index: number, w: number, h: number): PixelPoint[] {
+  return cells.filter((p) => p.x >= 0 && p.y >= 0 && p.x < w && p.y < h).map((p) => ({ ...p, index }));
+}
+
+export interface DragOpts { tool: 'line' | 'rect' | 'ellipse'; layerId: string; frame: number; index: number; brush: number; filled: boolean; w: number; h: number }
+
+/** A line, rectangle or ellipse drag. It holds the user lock from the start; finish sends one setPixels, then unlocks
+ *  (the unlock goes after the submit so a waiting AI call cannot slip in first); cancel only unlocks. */
+export class ShapeDrag {
+  private last: Point;
+  private shift = false;
+  constructor(private readonly io: { send(m: ClientMsg): void; submit(label: string, cmds: Cmd[]): void }, private readonly o: DragOpts, private readonly start: Point) {
+    this.last = start;
+    io.send({ type: 'lock' });
+  }
+  move(p: Point, shift: boolean): void { this.last = p; this.shift = shift; }
+  setShift(shift: boolean): void { this.shift = shift; }
+  /** What the drag covers now (the preview, and what finish sends). */
+  points(): PixelPoint[] {
+    const { tool, filled, brush, index, w, h } = this.o, a = this.start, b = this.last;
+    const cells = tool === 'line' ? stamp(linePoints(a, b, this.shift), brush)
+      : tool === 'rect' ? (filled ? rectPoints(a, b, true, this.shift) : stamp(rectPoints(a, b, false, this.shift), brush))
+        : (filled ? ellipsePoints(a, b, true, this.shift) : stamp(ellipsePoints(a, b, false, this.shift), brush));
+    return paintPoints(cells, index, w, h);
+  }
+  finish(): void {
+    const pts = this.points();
+    if (pts.length) this.io.submit(`${this.o.tool} x${pts.length} #${this.o.index}`, [strokeCmd(pts, this.o.layerId, this.o.frame)]);
+    this.io.send({ type: 'unlock' });
+  }
+  cancel(): void { this.io.send({ type: 'unlock' }); }
+}
+
+/** "#rrggbb" or "rrggbb" typed by the user as "#rrggbb" (lower case), or null. */
+export function parseHex(v: string): string | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(v.trim());
+  return m ? `#${m[1].toLowerCase()}` : null;
+}
+
+/** A brush size typed by the user, rounded, or null when outside 1..BRUSH_MAX. */
+export function clampBrush(v: string): number | null {
+  const n = Math.round(Number(v));
+  return v.trim() !== '' && n >= 1 && n <= BRUSH_MAX ? n : null;
+}
+
+/** "+": the palette with the current colour appended as a new slot (a transparent current colour is not copied), or null when full. */
+export function addColorCmd(colors: string[], index: number): Cmd | null {
+  if (index < 1 || index >= colors.length || colors.length >= 256) return null;
+  return { type: 'setPalette', colors: [...colors, colors[index]] };
 }

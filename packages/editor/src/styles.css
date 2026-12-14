@@ -74,3 +74,4 @@ main[hidden] { display: none; }
 .library .preview img { max-width: 256px; max-height: 256px; box-shadow: 0 0 0 1px var(--line); }
 .library .preview canvas { cursor: default; }
 @media (max-width: 700px) { .library { flex-direction: column; } .lib-list { width: auto; border-right: 0; } }
+kbd { font-family: monospace; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; }

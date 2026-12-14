@@ -35,6 +35,9 @@ contains none of its code.
 - Character kits: chibi and normal base bodies plus hair, ears, horns, wings, hats and held items that
   Claude (or you, from the Library tab) pastes together (see [Character kits](#character-kits)).
 - A Library tab to manage the keyword library: browse, preview, add, rename, disable, delete and paste.
+- Drawing tools: pencil, eraser, line (`L`), rectangle (`R`), ellipse (`O`) with an outline or filled (`F`), fill, a
+  picker that takes the colour you see (any tool: Alt+click), brush size 1 to 8 (`[` `]`); hold Shift to snap a line
+  or make a square or circle. One drag is one undo step. Press `?` for the shortcut list.
 - Honest limits: see [What to expect](#what-to-expect) for what hand-drawn pixels suit and when to use an image model.
 
 ## What to expect
@@ -114,7 +117,7 @@ lock), and the hidden tool it syncs through relies on Claude Desktop keeping it 
    > Create a 32×32 sprite with a 16-colour palette and draw a slime on its own layer.
    > Check render_preview and fix mistakes.
 
-Editor shortcuts: `B` pencil, `E` eraser, `G` fill, `I` picker, `M` select AI area, `Esc` clear it,
+Editor shortcuts (`?` lists them all): `B` pencil, `E` eraser, `L` line, `R` rectangle, `O` ellipse, `F` filled, `[` `]` brush size, `G` fill, `I` picker, `M` select AI area, `Esc` cancel a shape drag or clear the AI area,
 `Ctrl` + `+` / `-` zoom (or Ctrl+wheel, or `+` / `-` alone), `Ctrl+0` or `0` fit and centre, hold `Space` (or
 the middle mouse button) and drag, or use the wheel, to move the canvas anywhere, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo (`Cmd` on macOS).
 

@@ -736,17 +736,17 @@ drives both the key handler and the shortcut list (a dialog opened with `?` or t
 | Select AI area | M | as today |
 
 - *Brush:* a square of 1..8 px (`[` and `]`, and a number box in the tool options bar), anchored at its top-left
-  cell for even sizes. Shapes stamp their outline with it.
+  cell for even sizes. Shapes stamp their outline with it; a filled shape is exactly its cells (no brush growth).
 - *Filled:* a toggle in the tool options bar, `F` flips it; rectangle and ellipse only.
 - *Alt held* with any drawing tool: click picks a colour instead (the picker), the tool stays.
 - *Drags:* a shape previews as an overlay (like a stroke), holds `lock` from pointer down, and on release sends one
   `setPixels` with each pixel once, points off the canvas dropped; `Esc` during a drag cancels it (nothing sent,
-  unlock). A locked layer shows the existing error and starts nothing. A one-cell drag is one brush stamp.
+  unlock). A locked layer shows the existing error and starts nothing. A one-cell drag is one brush stamp (a filled shape from a one-cell drag is 1 px: filled ignores the brush).
 - *Colour:* the current colour is shown large with its index and hex; a hex box and the existing colour input
   edit the slot (`setPaletteColor`); "+" appends the current colour as a new slot (`setPalette`, at most 256).
 - Pure helpers in `logic.ts`, tested with vitest: `stamp(points, size)`, `linePoints(a, b, snap)`,
   `rectPoints(a, b, filled, square)`, `ellipsePoints(a, b, filled, circle)` (our own midpoint-style rasteriser;
-  symmetric, no gaps, 1- and 2-pixel boxes give 1 and 2 pixels), `pickVisible(sprite, frame, x, y)`.
+  symmetric, no gaps, 1- and 2-pixel boxes give 1 and 2 pixels), `pickVisible(sprite, frame, x, y)`, and `ShapeDrag` (the line/rectangle/ellipse drag: lock at pointer down, one `setPixels` then unlock on release, unlock only on cancel), so the one-command rule is tested without Angular.
 - Other keys stay: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, `+` `-` `0` (and with Ctrl), Space to pan, `Esc` clears the AI
   area. Keys are ignored while typing in an input, as today.
 
@@ -767,6 +767,17 @@ light, wide and narrow). Starting proposal for the mockup:
   dark one; the system setting by default, the toggle stored in `localStorage`. A 4 px spacing scale.
 - Icons: pixel-art SVGs on a 16x16 grid drawn by us (`shape-rendering: crispEdges`), replacing the emoji
   (👁 🔒 ✎ 🗑); every icon button keeps an `aria-label` and a title with its shortcut. System fonts only.
+
+*Approved mockup (Phase 3, 2026-12-14).* The user approved the mockup as built; Phase 4 follows it. Changes from
+the proposal above:
+- The palette is its own right-panel section above layers; the large current colour (index, hex box, "+" slot)
+  sits in the tool options bar with brush size and Filled.
+- The tool bar also holds Zoom (`Z`, click to zoom in, Alt-click out) and Pan (also hold Space); both go into
+  `SHORTCUTS`.
+- Under about 900 px the header hides size, status and the zoom group. Under about 600 px it also hides the
+  Editor/Library tabs, undo/redo and `?`; these move to the top of the drawer, so nothing is lost on phones. The
+  timeline keeps play and thumbnails and hides add frame, onion and duration (they stay in the drawer's Canvas).
+- The first-pass icons (fill bucket, picker, theme) are redrawn in Phase 4 on the same 16x16 grid.
 
 ## 8. `.aseprite` export (`core/src/aseprite.ts`)
 

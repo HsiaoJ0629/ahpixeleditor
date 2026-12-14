@@ -20,6 +20,7 @@
   <button (click)="store.send({ type: 'revert.lastAi' })" [disabled]="!hasAi()" title="Undo only the AI's last pixels, keeping your edits">Revert last AI step</button>
   <button (click)="store.skipAnimation()" [disabled]="!store.playing()">Skip animation</button>
   <button (click)="clearSelection()" [disabled]="!store.selection()" title="Esc: let the AI draw anywhere again">Clear AI area</button>
+  <button (click)="openHelp()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
 </header>
 
 @if (store.error(); as err) {
@@ -123,11 +124,17 @@
     (pointerdown)="panDown($event, stage)" (pointermove)="panMove($event)" (pointerup)="panUp()" (pointercancel)="panUp()">
     <canvas #canvas aria-label="Sprite canvas"
       (pointerdown)="down($event)" (pointermove)="move($event)"
-      (pointerup)="up()" (pointercancel)="up()"
+      (pointerup)="up()" (pointercancel)="endDrag(false)" (lostpointercapture)="endDrag(true)"
       [class.locked]="layer()?.locked" [style.transform]="'translate(calc(-50% + ' + panX() + 'px), calc(-50% + ' + panY() + 'px))'"></canvas>
   </section>
 
   <aside>
+    <h2>Tool options</h2>
+    <div class="row">
+      <label title="Brush size in pixels ([ and ])">Brush <input type="number" min="1" [max]="maxBrush" [value]="brush()" (change)="setBrush($any($event.target).value); $any($event.target).value = brush()" style="width: 4em"></label>
+      <label title="Rectangle and ellipse: filled or outline (F)"><input type="checkbox" [checked]="filled()" (change)="filled.set($any($event.target).checked)"> Filled</label>
+    </div>
+
     <h2>Palette</h2>
     <div class="palette">
       @for (c of palette(); track $index) {
@@ -137,9 +144,15 @@
           [attr.aria-label]="$index === 0 ? 'Colour 0, transparent' : 'Colour ' + $index + ', ' + c"></button>
       }
     </div>
+    <div class="row">
+      <span class="swatch current" [class.transparent]="colorIndex() === 0" [style.background]="colorIndex() === 0 ? null : palette()[colorIndex()]" style="display: inline-block; width: 40px; height: 40px" aria-hidden="true"></span>
+      <span>{{ colorIndex() }} <span class="dim">{{ colorIndex() === 0 ? 'transparent' : palette()[colorIndex()] }}</span></span>
+      <button class="small" (click)="addColor()" [disabled]="colorIndex() === 0 || palette().length >= 256" [title]="colorIndex() === 0 ? 'Pick a colour first: slot 0 is transparent' : 'Add the current colour as a new palette slot'" aria-label="Add the current colour as a palette slot">+</button>
+    </div>
     @if (colorIndex() > 0) {
       <label class="row">Slot {{ colorIndex() }}
         <input type="color" [value]="palette()[colorIndex()]" (change)="editColor(colorIndex(), $any($event.target).value)">
+        <input #hex [value]="palette()[colorIndex()]" maxlength="7" aria-label="Hex colour" style="width: 6em" (change)="setHex(hex.value); hex.value = palette()[colorIndex()]">
       </label>
     } @else {
       <p class="dim">Slot 0 is always transparent.</p>
@@ -242,4 +255,14 @@
     <button (click)="closePixelArt()">Cancel</button>
     <button (click)="importPixelArt()" [disabled]="!pixelArt()">Import</button>
   </div>
+</dialog>
+
+
+<dialog #helpDlg class="dialog" aria-labelledby="helpTitle">
+  <h2 id="helpTitle">Keyboard shortcuts</h2>
+  <table>
+    <tr><th>Key</th><th>Action</th></tr>
+    @for (s of shortcuts; track s.keys) { <tr><td><kbd>{{ s.keys }}</kbd></td><td>{{ s.action }}</td></tr> }
+  </table>
+  <div class="row end"><button (click)="helpDlg.close()">Close</button></div>
 </dialog>

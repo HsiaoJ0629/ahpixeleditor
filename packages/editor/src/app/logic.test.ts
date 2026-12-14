@@ -1,6 +1,6 @@
 import { createSprite, executeCmd, getCel, type PixelPoint } from '@ahpixeleditor/core';
 import { describe, expect, test } from 'vitest';
-import { frameAt, libPasteCmds, parseAnchors, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
+import { addColorCmd, clampBrush, parseHex, ellipsePoints, linePoints, pickVisible, rectPoints, ShapeDrag, SHORTCUTS, stamp, frameAt, libPasteCmds, parseAnchors, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
 
 describe('libPasteCmds (Library tab paste)', () => {
   /** A 2x2 part: layers named as given, each with one pixel of colour 2 at (0,0) unless empty. */
@@ -102,4 +102,161 @@ test('stepZoom walks the levels and respects the 4096 px cap', () => {
   expect(stepZoom(64, 1, { width: 256, height: 256 })).toBe(16); // clamped: 256 x 16 = 4096, never "in" to a smaller zoom
   expect(stepZoom(64, -1, { width: 256, height: 256 })).toBe(12);
   expect(maxZoom({ width: 256, height: 100 })).toBe(16);
+});
+
+// ---- drawing tools
+const key = (ps: { x: number; y: number }[]) => ps.map((p) => `${p.x},${p.y}`).sort();
+const connected8 = (ps: { x: number; y: number }[]) => {
+  const left = new Set(key(ps)), todo = [ps[0]];
+  left.delete(`${ps[0].x},${ps[0].y}`);
+  while (todo.length) {
+    const c = todo.pop()!;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const k = `${c.x + dx},${c.y + dy}`;
+      if (left.delete(k)) todo.push({ x: c.x + dx, y: c.y + dy });
+    }
+  }
+  return left.size === 0;
+};
+
+describe('stamp', () => {
+  test('size 1 is the point itself; size 3 is a 3x3 square; each pixel once', () => {
+    expect(stamp([{ x: 5, y: 5 }], 1)).toEqual([{ x: 5, y: 5 }]);
+    const s3 = stamp([{ x: 5, y: 5 }], 3);
+    expect(s3).toHaveLength(9);
+    expect(key(s3)).toContain('4,4');
+    expect(key(s3)).toContain('6,6');
+    expect(stamp([{ x: 0, y: 0 }, { x: 1, y: 0 }], 3)).toHaveLength(12); // overlap counted once
+    expect(key(stamp([{ x: 5, y: 5 }], 2))).toEqual(['5,5', '5,6', '6,5', '6,6']); // even: the point is the top-left cell
+  });
+});
+
+describe('linePoints', () => {
+  test('ends included, no gaps', () => {
+    const l = linePoints({ x: 0, y: 0 }, { x: 5, y: 2 });
+    expect(l[0]).toEqual({ x: 0, y: 0 });
+    expect(l.at(-1)).toEqual({ x: 5, y: 2 });
+    expect(l).toHaveLength(6);
+    expect(linePoints({ x: 3, y: 3 }, { x: 3, y: 3 })).toEqual([{ x: 3, y: 3 }]);
+  });
+  test('snap: 30 degrees comes out at 45, a shallow drag at 0, a steep one at 90', () => {
+    expect(linePoints({ x: 0, y: 0 }, { x: 10, y: 6 }, true).at(-1)).toEqual({ x: 10, y: 10 }); // 31 degrees: 45 is nearer than 0
+    expect(linePoints({ x: 0, y: 0 }, { x: 10, y: 3 }, true).at(-1)).toEqual({ x: 10, y: 0 }); // 17 degrees
+    expect(linePoints({ x: 0, y: 0 }, { x: 2, y: -10 }, true).at(-1)).toEqual({ x: 0, y: -10 });
+    expect(linePoints({ x: 0, y: 0 }, { x: -10, y: 6 }, true).at(-1)).toEqual({ x: -10, y: 10 });
+  });
+});
+
+describe('rectPoints', () => {
+  const a = { x: 2, y: 2 }, b = { x: 6, y: 5 };
+  test('outline has no inner pixels, filled has all', () => {
+    expect(rectPoints(a, b, false)).toHaveLength(14); // 5x4 box: 20 - 2x3 inside
+    expect(key(rectPoints(a, b, false))).not.toContain('4,3');
+    expect(rectPoints(a, b, true)).toHaveLength(20);
+    expect(rectPoints(b, a, true)).toHaveLength(20); // any drag direction
+  });
+  test('a 1x1 drag is one pixel; Shift gives a square', () => {
+    expect(rectPoints(a, a, false)).toEqual([a]);
+    expect(rectPoints(a, a, true)).toEqual([a]);
+    expect(rectPoints(a, b, true, true)).toHaveLength(25); // 5x5, grows towards b
+    expect(key(rectPoints(b, { x: 2, y: 4 }, true, true))).toContain('2,2'); // grows up and left from b
+  });
+});
+
+describe('ellipsePoints', () => {
+  const sizes: [number, number][] = [[7, 7], [10, 4], [3, 12], [9, 2], [16, 16]];
+  test.each(sizes)('%i x %i box: symmetric, closed outline, filled covers it', (w, h) => {
+    const a = { x: 3, y: 4 }, b = { x: 3 + w - 1, y: 4 + h - 1 };
+    const out = ellipsePoints(a, b, false), fill = ellipsePoints(a, b, true);
+    const mirror = (ps: { x: number; y: number }[]) => key(ps.map((p) => ({ x: 2 * 3 + w - 1 - p.x, y: p.y })));
+    const flip = (ps: { x: number; y: number }[]) => key(ps.map((p) => ({ x: p.x, y: 2 * 4 + h - 1 - p.y })));
+    expect(mirror(fill)).toEqual(key(fill));
+    expect(flip(fill)).toEqual(key(fill));
+    expect(mirror(out)).toEqual(key(out));
+    expect(flip(out)).toEqual(key(out));
+    expect(connected8(out)).toBe(true);
+    const f = new Set(key(fill));
+    expect(key(out).every((k) => f.has(k))).toBe(true);
+    expect(out.length).toBeLessThanOrEqual(fill.length);
+  });
+  test('1- and 2-pixel boxes give 1 and 2 pixels; Shift gives a circle', () => {
+    const o = { x: 0, y: 0 };
+    expect(ellipsePoints(o, o, false)).toHaveLength(1);
+    expect(ellipsePoints(o, { x: 1, y: 0 }, true)).toHaveLength(2);
+    expect(ellipsePoints(o, { x: 1, y: 0 }, false)).toHaveLength(2);
+    const c = ellipsePoints(o, { x: 8, y: 3 }, true, true);
+    expect(key(c)).toEqual(key(ellipsePoints(o, { x: 8, y: 8 }, true)));
+  });
+});
+
+describe('pickVisible', () => {
+  const sprite = () => {
+    const s = createSprite(4, 4);
+    executeCmd(s, { type: 'addLayer', id: 'L2', name: 'top' });
+    executeCmd(s, { type: 'setPixels', layerId: 'L1', frame: 0, points: [{ x: 1, y: 1, index: 3 }, { x: 2, y: 2, index: 4 }] });
+    executeCmd(s, { type: 'setPixels', layerId: 'L2', frame: 0, points: [{ x: 1, y: 1, index: 5 }] });
+    return s;
+  };
+  test('the top visible layer wins; hidden layers are skipped; nothing gives 0', () => {
+    const s = sprite();
+    expect(pickVisible(s, 0, 1, 1)).toBe(5);
+    expect(pickVisible(s, 0, 2, 2)).toBe(4); // top layer is transparent there
+    executeCmd(s, { type: 'setLayerProps', layerId: 'L2', visible: false });
+    expect(pickVisible(s, 0, 1, 1)).toBe(3);
+    expect(pickVisible(s, 0, 0, 0)).toBe(0);
+    expect(pickVisible(s, 0, -1, 0)).toBe(0);
+    expect(pickVisible(s, 0, 4, 0)).toBe(0);
+  });
+});
+
+describe('SHORTCUTS', () => {
+  test('no key used twice; every tool has a single-character key', () => {
+    const keys = SHORTCUTS.map((s) => s.keys.toLowerCase());
+    expect(new Set(keys).size).toBe(keys.length);
+    const tools = ['pencil', 'eraser', 'line', 'rect', 'ellipse', 'fill', 'picker', 'select'];
+    for (const t of tools) expect(SHORTCUTS.find((s) => s.tool === t)?.keys).toMatch(/^[A-Z]$/);
+  });
+});
+
+describe('ShapeDrag', () => {
+  const run = (tool: 'line' | 'rect' | 'ellipse', end: (d: ShapeDrag) => void) => {
+    const sent: { type: string }[] = [];
+    const io = { send: (m: { type: string }) => sent.push(m), submit: (_l: string, cmds: { type: string }[]) => cmds.forEach((c) => sent.push(c)) };
+    const d = new ShapeDrag(io, { tool, layerId: 'L1', frame: 0, index: 2, brush: 1, filled: false, w: 8, h: 8 }, { x: 1, y: 1 });
+    d.move({ x: 5, y: 4 }, false);
+    end(d);
+    return sent.map((m) => m.type);
+  };
+  test('a drag sends one command between one lock and one unlock', () => {
+    for (const t of ['line', 'rect', 'ellipse'] as const) expect(run(t, (d) => d.finish())).toEqual(['lock', 'setPixels', 'unlock']);
+  });
+  test('a cancelled drag sends nothing but the unlock', () => {
+    expect(run('rect', (d) => d.cancel())).toEqual(['lock', 'unlock']);
+  });
+  test('points off the canvas are dropped, each pixel once', () => {
+    const d = new ShapeDrag({ send() {}, submit() {} }, { tool: 'rect', layerId: 'L1', frame: 0, index: 2, brush: 3, filled: false, w: 4, h: 4 }, { x: 0, y: 0 });
+    d.move({ x: 9, y: 9 }, false);
+    const pts = d.points();
+    expect(pts.every((p) => p.x >= 0 && p.y >= 0 && p.x < 4 && p.y < 4)).toBe(true);
+    expect(new Set(pts.map((p) => `${p.x},${p.y}`)).size).toBe(pts.length);
+  });
+});
+
+describe('colour and brush input', () => {
+  test('parseHex accepts 6 digits with or without #, lower-cases, refuses the rest', () => {
+    expect(parseHex(' #A1b2C3 ')).toBe('#a1b2c3');
+    expect(parseHex('a1b2c3')).toBe('#a1b2c3');
+    for (const bad of ['', '#fff', 'gggggg', '#a1b2c3d']) expect(parseHex(bad)).toBeNull();
+  });
+  test('clampBrush', () => {
+    expect(clampBrush('3.4')).toBe(3);
+    for (const bad of ['', '0', '9', 'x']) expect(clampBrush(bad)).toBeNull();
+  });
+  test('addColorCmd appends the current colour; refused for transparent, off-palette and a full palette', () => {
+    const cs = ['#000000', '#ff0000', '#00ff00'];
+    expect(addColorCmd(cs, 1)).toEqual({ type: 'setPalette', colors: [...cs, '#ff0000'] });
+    expect(addColorCmd(cs, 0)).toBeNull();
+    expect(addColorCmd(cs, 3)).toBeNull();
+    expect(addColorCmd(Array(256).fill('#000000'), 1)).toBeNull();
+  });
 });
