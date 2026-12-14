@@ -4,6 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ahpixeleditor</title>
+  <script>
+    // Set the theme before Angular starts, so there is no flash (same rule as readChoice/resolveTheme in logic.ts).
+    var t = null;
+    try { t = localStorage.getItem('ahpixeleditor.theme'); } catch (e) { /* sandboxed frame: no storage */ }
+    try {
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.dataset.theme = t;
+    } catch (e) { /* default dark */ }
+  </script>
 </head>
 <body>
   <app-root></app-root>

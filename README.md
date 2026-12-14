@@ -22,7 +22,7 @@ contains none of its code.
 - Zoom in and out (up to 64×, less for big sprites so the canvas stays at most 4096 px) or fit to the window.
 - Change the canvas size (common sizes or custom; crop or extend at any of 9 anchors), undoable, in the editor or with `resize_canvas`.
 - Export an `.aseprite` file (layers, frames, palette) with **Export .aseprite** or the `export_aseprite` tool.
-- Rename (double-click the name, or ✎) and delete (🗑) layers, both undoable; or `rename_layer` / `delete_layer`.
+- Rename (double-click the name, or the pencil button) and delete (trash button) layers, both undoable; or `rename_layer` / `delete_layer`.
 - **Import pixel art…** recreates a pixel-art image (PNG, JPG, or anything your browser opens) as a new
   sprite, with a preview: it finds the pixel grid (fractional scales such as 5.12× too, and the uneven
   grids of image-model pictures from Gemini or ChatGPT), takes one colour per art pixel, clears a plain background and builds the palette. When the grid is found the
@@ -30,6 +30,12 @@ contains none of its code.
   says the result is approximate. Claude has the same as `import_pixel_art` (PNG or JPEG).
 - When the import is not good enough, the `pixel_art_from_image` prompt has Claude recreate the image
   by hand in a style you describe (see [Recreate an image in your own style](#recreate-an-image-in-your-own-style)).
+- Drawing tools with shortcuts: pencil `B`, eraser `E`, fill `G`, picker `I`, line `L`, rectangle `R`, ellipse `O`, select `M`,
+  zoom `Z` and pan (hold `Space`); press `?` for the list.
+- A light and a dark theme (the system setting by default; the header button switches and remembers it), pixel-art icons,
+  and thumbnails of every layer and frame (a timeline strip under the canvas).
+- Small screens: under about 900 px the side panel becomes a drawer, under about 600 px the tool bar moves to the bottom;
+  on touch, two fingers pan and pinch zooms. The editor inside Claude (MCP App) uses the same layout.
 - Select an area (`M`) to limit the AI to it: its drawing only changes pixels inside the selection,
   and palette changes are refused until you clear it (`Esc`).
 - Character kits: chibi and normal base bodies plus hair, ears, horns, wings, hats and held items that

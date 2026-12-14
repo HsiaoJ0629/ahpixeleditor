@@ -108,10 +108,10 @@ export function stepZoom(z: number, dir: 1 | -1, sprite: Pick<Sprite, 'width' | 
 
 // ---- drawing tools (0.6.0, design.md decision 29 and section 7 "Tools")
 
-export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'ellipse' | 'fill' | 'picker' | 'select';
+export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'ellipse' | 'fill' | 'picker' | 'select' | 'zoom' | 'pan';
 export const BRUSH_MAX = 8;
 
-/** The one key table: the key handler and the shortcut dialog both read it. Tool rows need a single-character key. */
+/** The one key table: the key handler and the shortcut dialog both read it. Tool rows need a single-character key (Pan is the exception: Space is handled by the key handler itself). */
 export const SHORTCUTS: { keys: string; action: string; tool?: Tool }[] = [
   { keys: 'B', action: 'Pencil', tool: 'pencil' },
   { keys: 'E', action: 'Eraser', tool: 'eraser' },
@@ -121,6 +121,7 @@ export const SHORTCUTS: { keys: string; action: string; tool?: Tool }[] = [
   { keys: 'G', action: 'Fill', tool: 'fill' },
   { keys: 'I', action: 'Picker', tool: 'picker' },
   { keys: 'M', action: 'Select AI area', tool: 'select' },
+  { keys: 'Z', action: 'Zoom (click: in, Alt+click: out)', tool: 'zoom' },
   { keys: 'F', action: 'Rectangle and ellipse: outline or filled' },
   { keys: '[', action: 'Smaller brush' },
   { keys: ']', action: 'Bigger brush' },
@@ -131,7 +132,7 @@ export const SHORTCUTS: { keys: string; action: string; tool?: Tool }[] = [
   { keys: '+', action: 'Zoom in (also Ctrl++)' },
   { keys: '-', action: 'Zoom out (also Ctrl+-)' },
   { keys: '0', action: 'Fit and centre (also Ctrl+0)' },
-  { keys: 'Space', action: 'Hold and drag to move the canvas' },
+  { keys: 'Space', action: 'Pan: hold and drag to move the canvas (or pick the Pan tool)', tool: 'pan' },
   { keys: '?', action: 'This list' },
 ];
 
@@ -263,4 +264,76 @@ export function clampBrush(v: string): number | null {
 export function addColorCmd(colors: string[], index: number): Cmd | null {
   if (index < 1 || index >= colors.length || colors.length >= 256) return null;
   return { type: 'setPalette', colors: [...colors, colors[index]] };
+}
+
+// ---- theme (0.6.0, design.md section 7 "Layout and look")
+
+export type Theme = 'light' | 'dark';
+export const THEME_KEY = 'ahpixeleditor.theme';
+
+/** The saved theme if there is a valid one, else the system setting. Storage may be missing or throw (a sandboxed frame). */
+export function readTheme(storage: Pick<Storage, 'getItem'> | undefined, systemLight: boolean): Theme {
+  try {
+    const v = storage?.getItem(THEME_KEY);
+    if (v === 'light' || v === 'dark') return v;
+  } catch { /* blocked storage: fall through to the system setting */ }
+  return systemLight ? 'light' : 'dark';
+}
+
+/** Remembers the user's choice; a blocked storage just means it is not remembered. */
+export function storeTheme(storage: Pick<Storage, 'setItem'> | undefined, theme: Theme): void {
+  try { storage?.setItem(THEME_KEY, theme); } catch { /* not remembered */ }
+}
+
+export type ThemeChoice = Theme | 'system';
+
+/** What the user chose: a saved theme, or 'system' when nothing valid is saved. */
+export function readChoice(storage: Pick<Storage, 'getItem'> | undefined): ThemeChoice {
+  try {
+    const v = storage?.getItem(THEME_KEY);
+    if (v === 'light' || v === 'dark') return v;
+  } catch { /* blocked storage: no choice */ }
+  return 'system';
+}
+
+export const resolveTheme = (choice: ThemeChoice, systemLight: boolean): Theme => (choice === 'system' ? (systemLight ? 'light' : 'dark') : choice);
+
+/** The toggle cycles: the opposite of the system theme, then the system's own theme, then back to following the system. */
+export function nextChoice(choice: ThemeChoice, systemLight: boolean): ThemeChoice {
+  const sys = resolveTheme('system', systemLight), other: Theme = sys === 'light' ? 'dark' : 'light';
+  return choice === 'system' ? other : choice === other ? sys : 'system';
+}
+
+/** 'system' forgets the saved theme; a blocked storage just means it is not remembered. */
+export function storeChoice(storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined, choice: ThemeChoice): void {
+  try { if (choice === 'system') storage?.removeItem(THEME_KEY); else storeTheme(storage, choice); } catch { /* not remembered */ }
+}
+
+// ---- thumbnails and touch
+
+export const THUMB_GAP_MS = 250; // at most 4 redraws a second
+export const THUMB_MAX = 32;     // px per side
+
+/** Milliseconds to wait before the thumbnails may be redrawn: 0 when the last redraw was at least `gap` ago. */
+export function redrawDelay(lastMs: number, nowMs: number, gap = THUMB_GAP_MS): number {
+  return Math.max(0, lastMs + gap - nowMs);
+}
+
+/** Size to draw a thumbnail at: 1:1 for small sprites (CSS scales it up), reduced so the long side is THUMB_MAX. */
+export function thumbSize(w: number, h: number): { w: number; h: number } {
+  const k = Math.min(1, THUMB_MAX / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+}
+
+/** Pinch: +1 / -1 once the finger distance has grown or shrunk by a quarter since `startDist`, else 0. */
+export function pinchStep(startDist: number, dist: number): 1 | -1 | 0 {
+  if (startDist <= 0) return 0;
+  return dist / startDist >= 1.25 ? 1 : dist / startDist <= 0.8 ? -1 : 0;
+}
+
+/** The thumbnail scheduler's one decision: null = a redraw is already waiting (it reads the latest document, do nothing),
+ *  0 = redraw now, else schedule one after that many ms. Using it for every change gives at most 4 redraws a second
+ *  and always a last one after the final change (the end of AI playback). */
+export function thumbDelay(lastMs: number, nowMs: number, waiting: boolean): number | null {
+  return waiting ? null : redrawDelay(lastMs, nowMs);
 }

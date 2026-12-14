@@ -1,6 +1,7 @@
 import { createSprite, executeCmd, getCel, type PixelPoint } from '@ahpixeleditor/core';
 import { describe, expect, test } from 'vitest';
-import { addColorCmd, clampBrush, parseHex, ellipsePoints, linePoints, pickVisible, rectPoints, ShapeDrag, SHORTCUTS, stamp, frameAt, libPasteCmds, parseAnchors, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor } from './logic';
+import { addColorCmd, clampBrush, parseHex, ellipsePoints, linePoints, pickVisible, rectPoints, ShapeDrag, SHORTCUTS, stamp, frameAt, libPasteCmds, parseAnchors, onionFrames, maxZoom, revealUpTo, segment, stepZoom, strokeCmd, TX_CAP_MS, zoomFor, pinchStep, readChoice, nextChoice, resolveTheme, storeChoice, thumbDelay, readTheme, redrawDelay, storeTheme, THEME_KEY, thumbSize } from './logic';
+import { iconPaths, ICONS } from './icon-data';
 
 describe('libPasteCmds (Library tab paste)', () => {
   /** A 2x2 part: layers named as given, each with one pixel of colour 2 at (0,0) unless empty. */
@@ -213,7 +214,7 @@ describe('SHORTCUTS', () => {
   test('no key used twice; every tool has a single-character key', () => {
     const keys = SHORTCUTS.map((s) => s.keys.toLowerCase());
     expect(new Set(keys).size).toBe(keys.length);
-    const tools = ['pencil', 'eraser', 'line', 'rect', 'ellipse', 'fill', 'picker', 'select'];
+    const tools = ['pencil', 'eraser', 'line', 'rect', 'ellipse', 'fill', 'picker', 'select', 'zoom'];
     for (const t of tools) expect(SHORTCUTS.find((s) => s.tool === t)?.keys).toMatch(/^[A-Z]$/);
   });
 });
@@ -258,5 +259,120 @@ describe('colour and brush input', () => {
     expect(addColorCmd(cs, 0)).toBeNull();
     expect(addColorCmd(cs, 3)).toBeNull();
     expect(addColorCmd(Array(256).fill('#000000'), 1)).toBeNull();
+  });
+});
+
+describe('SHORTCUTS: zoom and pan', () => {
+  test('Zoom is Z and Pan is Space, both tools', () => {
+    expect(SHORTCUTS.find((s) => s.tool === 'zoom')?.keys).toBe('Z');
+    expect(SHORTCUTS.find((s) => s.tool === 'pan')?.keys).toBe('Space');
+  });
+});
+
+describe('theme choice', () => {
+  const mem = (v?: string) => { const m: Record<string, string> = v ? { [THEME_KEY]: v } : {}; return { getItem: (k: string) => m[k] ?? null, setItem: (k: string, x: string) => { m[k] = x; }, m }; };
+  test('a saved choice wins over the system setting', () => {
+    expect(readTheme(mem('light'), false)).toBe('light');
+    expect(readTheme(mem('dark'), true)).toBe('dark');
+  });
+  test('nothing or junk saved: follow the system', () => {
+    expect(readTheme(mem(), true)).toBe('light');
+    expect(readTheme(mem(), false)).toBe('dark');
+    expect(readTheme(mem('blue'), true)).toBe('light');
+    expect(readTheme(undefined, false)).toBe('dark');
+  });
+  test('storing then reading round-trips', () => {
+    const st = mem();
+    storeTheme(st, 'light');
+    expect(st.m[THEME_KEY]).toBe('light');
+    expect(readTheme(st, false)).toBe('light');
+  });
+  test('blocked storage does not throw', () => {
+    const bad = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    expect(readTheme(bad, true)).toBe('light');
+    expect(() => storeTheme(bad, 'dark')).not.toThrow();
+  });
+});
+
+describe('thumbnail redraw throttle', () => {
+  test('due at once the first time, then not before 250 ms (4 a second)', () => {
+    expect(redrawDelay(-Infinity, 1000)).toBe(0);
+    expect(redrawDelay(1000, 1000)).toBe(250);
+    expect(redrawDelay(1000, 1100)).toBe(150);
+    expect(redrawDelay(1000, 1250)).toBe(0);
+    expect(redrawDelay(1000, 5000)).toBe(0);
+  });
+  test('thumbDelay: a burst of updates gives at most 4 redraws a second and a trailing one', () => {
+    // an update every 10 ms for 1 s, then a quiet second; mirrors how the editor drives it with one timer
+    let last = -Infinity, timer: number | null = null, draws = 0, inFirstSecond = 0;
+    const lastChange = 1000;
+    for (let t = 0; t <= 2000; t += 10) {
+      if (timer !== null && t >= timer) { timer = null; last = t; draws++; if (t < 1000) inFirstSecond++; }
+      if (t <= lastChange) {
+        const d = thumbDelay(last, t, timer !== null);
+        if (d === 0) { last = t; draws++; if (t < 1000) inFirstSecond++; } else if (d !== null) timer = t + d;
+      }
+    }
+    expect(inFirstSecond).toBe(4);
+    expect(draws).toBe(6); // 4 in the first second, one at 1000 ms and the trailing one after the last change
+    expect(timer).toBeNull(); // nothing left waiting, and the final redraw ran after the last change
+    expect(last).toBeGreaterThanOrEqual(lastChange);
+  });
+  test('thumbDelay: null while one is waiting', () => {
+    expect(thumbDelay(0, 10, true)).toBeNull();
+    expect(thumbDelay(0, 10, false)).toBe(240);
+    expect(thumbDelay(-Infinity, 10, false)).toBe(0);
+  });
+});
+
+describe('theme cycle', () => {
+  test('readChoice: saved or system', () => {
+    expect(readChoice({ getItem: () => 'light' })).toBe('light');
+    expect(readChoice({ getItem: () => null })).toBe('system');
+    expect(readChoice(undefined)).toBe('system');
+  });
+  test('nextChoice cycles opposite of system, system theme, system', () => {
+    expect(nextChoice('system', false)).toBe('light');
+    expect(nextChoice('light', false)).toBe('dark');
+    expect(nextChoice('dark', false)).toBe('system');
+    expect(nextChoice('system', true)).toBe('dark');
+    expect(nextChoice('dark', true)).toBe('light');
+    expect(nextChoice('light', true)).toBe('system');
+  });
+  test('resolveTheme and storeChoice', () => {
+    expect(resolveTheme('system', true)).toBe('light');
+    expect(resolveTheme('dark', true)).toBe('dark');
+    const m: Record<string, string> = {};
+    const st = { setItem: (k: string, v: string) => { m[k] = v; }, removeItem: (k: string) => { delete m[k]; } };
+    storeChoice(st, 'dark'); expect(m[THEME_KEY]).toBe('dark');
+    storeChoice(st, 'system'); expect(m[THEME_KEY]).toBeUndefined();
+    expect(() => storeChoice({ setItem: () => { throw new Error('x'); }, removeItem: () => { throw new Error('x'); } }, 'light')).not.toThrow();
+  });
+});
+
+describe('thumbSize and pinchStep', () => {
+  test('small sprites stay 1:1, big ones are cut to 32 px on the long side', () => {
+    expect(thumbSize(16, 16)).toEqual({ w: 16, h: 16 });
+    expect(thumbSize(256, 128)).toEqual({ w: 32, h: 16 });
+    expect(thumbSize(1, 200)).toEqual({ w: 1, h: 32 });
+  });
+  test('pinch: a quarter wider zooms in, a fifth closer zooms out, else nothing', () => {
+    expect(pinchStep(100, 130)).toBe(1);
+    expect(pinchStep(100, 70)).toBe(-1);
+    expect(pinchStep(100, 110)).toBe(0);
+    expect(pinchStep(0, 50)).toBe(0);
+  });
+});
+
+describe('icons', () => {
+  test('every icon fits the 16x16 grid and has at least one solid cell', () => {
+    for (const [name, rows] of Object.entries(ICONS)) {
+      expect(rows.length, name).toBeLessThanOrEqual(16);
+      for (const r of rows) { expect(r.length, name).toBeLessThanOrEqual(16); expect(r, name).toMatch(/^[.#o]*$/); }
+      expect(iconPaths(name).solid, name).not.toBe('');
+    }
+  });
+  test('the tool icons exist', () => {
+    for (const t of SHORTCUTS.filter((s) => s.tool)) expect(ICONS[t.tool!], t.tool).toBeDefined();
   });
 });

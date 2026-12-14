@@ -1,15 +1,38 @@
-import { Component, computed, effect, ElementRef, HostListener, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, signal, untracked, viewChild } from '@angular/core';
 import { ANCHORS, deserializeSprite, detectGrid, normalizeKeyword, pixelArtFromImage, spriteFromPixelArt, render, resizeCmd, renderSheet, serializeSprite, toAseprite, type Anchor, type Cmd, type PixelPoint, type Point, type PixelArt, type Rect, type Rgba } from '@ahpixeleditor/core';
-import { addColorCmd, BRUSH_MAX, clampBrush, frameAt, parseHex, libPasteCmds, linePoints, paintPoints, parseAnchors, pickVisible, ShapeDrag, SHORTCUTS, stamp, type Anchors, maxZoom, onionFrames, stepZoom, strokeCmd, type Tool, zoomFor } from './logic';
+import { addColorCmd, BRUSH_MAX, clampBrush, frameAt, parseHex, libPasteCmds, linePoints, paintPoints, parseAnchors, pickVisible, nextChoice, pinchStep, readChoice, resolveTheme, ShapeDrag, SHORTCUTS, stamp, storeChoice, thumbDelay, thumbSize, type Anchors, maxZoom, onionFrames, stepZoom, strokeCmd, type ThemeChoice, type Tool, zoomFor } from './logic';
+import { Icon } from './icons';
 import { Store } from './store';
 
 @Component({
   selector: 'app-root',
   templateUrl: './app.html',
+  imports: [Icon],
 })
 export class App {
-  readonly tools = SHORTCUTS.filter((s) => s.tool).map((s) => ({ id: s.tool!, label: s.action.replace(/ \(.*/, ''), key: s.keys }));
+  readonly tools = SHORTCUTS.filter((s) => s.tool).map((s) => ({ id: s.tool!, label: s.action.replace(/(:| \().*/, ''), key: s.keys }));
+  readonly toolGroups = [['pencil', 'eraser', 'fill', 'picker'], ['line', 'rect', 'ellipse'], ['select', 'zoom', 'pan']]
+    .map((g) => g.map((id) => this.tools.find((t) => t.id === id)!));
+  readonly hints: Record<Tool, string> = {
+    pencil: 'Drag to draw. Alt+click picks a colour.', eraser: 'Drag to erase to transparent.', fill: 'Click to fill the connected area.',
+    picker: 'Click to pick the colour you see.', line: 'Drag. Shift: 0, 45 or 90 degrees. Esc cancels.', rect: 'Drag corner to corner. Shift: square. F: filled. Esc cancels.',
+    ellipse: 'Drag the box. Shift: circle. F: filled. Esc cancels.', select: 'Drag to limit the AI to an area. Esc clears it.',
+    zoom: 'Click to zoom in, Alt+click to zoom out.', pan: 'Drag to move the canvas (or hold Space).',
+  };
   readonly shortcuts = SHORTCUTS;
+  readonly drawer = signal(false); // the right panel as a drawer on narrow screens
+  private readonly lightQuery = globalThis.matchMedia?.('(prefers-color-scheme: light)');
+  readonly themeChoice = signal<ThemeChoice>(readChoice(storage()));
+  private readonly systemLight = signal(this.lightQuery?.matches ?? false);
+  readonly theme = computed(() => resolveTheme(this.themeChoice(), this.systemLight()));
+  readonly themeTitle = computed(() => `Theme: ${this.themeChoice() === 'system' ? 'following the system (' + this.theme() + ')' : this.theme()}. Click to switch to ${nextChoice(this.themeChoice(), this.systemLight())}`);
+  private readonly drawerBtn = viewChild.required<ElementRef<HTMLElement>>('drawerBtn');
+  private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
+  private tap: { tool: Tool; p: Point } | null = null; // a touch tap with Fill, Zoom or Picker acts on release, so a pinch never fills
+  readonly thumbs = signal<{ layers: Record<string, string>; frames: string[] }>({ layers: {}, frames: [] });
+  private thumbAt = -Infinity;
+  private thumbTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly menu = viewChild.required<ElementRef<HTMLDetailsElement>>('menu');
   readonly brush = signal(1);
   readonly filled = signal(false);
   readonly maxBrush = BRUSH_MAX;
@@ -28,6 +51,9 @@ export class App {
   readonly dragRect = signal<Rect | null>(null); // selection being dragged, before the server has it
   // ---- pan (view-only): hold Space or use the middle button, then drag to scroll the stage
   readonly spaceHeld = signal(false);
+  readonly panMode = computed(() => this.spaceHeld() || this.tool() === 'pan');
+  private touches = new Map<number, Point>(); // fingers down on the stage
+  private gesture: { dist: number; x: number; y: number } | null = null; // two-finger pan and pinch
   readonly panning = signal(false);
   private pan: { x: number; y: number; ox: number; oy: number } | null = null;
   readonly panX = signal(0); // canvas offset from the centre of the stage, in screen px; free, not limited by scrolling
@@ -69,7 +95,21 @@ export class App {
       if (added && this.wantNewLayer) { this.wantNewLayer = false; this.layerSel.set(added.id); }
     };
     store.connect();
+    const onSystem = () => this.systemLight.set(this.lightQuery!.matches);
+    this.lightQuery?.addEventListener?.('change', onSystem); // follows the system while nothing is saved
+    inject(DestroyRef).onDestroy(() => { this.lightQuery?.removeEventListener?.('change', onSystem); if (this.thumbTimer) clearTimeout(this.thumbTimer); });
+    effect(() => { document.documentElement.dataset['theme'] = this.theme(); });
     effect(() => {
+      // Drawer opened: move focus into it, once it is visible.
+      if (this.drawer()) setTimeout(() => [...this.panel().nativeElement.querySelectorAll<HTMLElement>('button:not(:disabled), input, select')].find((el) => el.offsetParent)?.focus());
+    });
+    effect(() => {
+      // Thumbnails follow the document, at most 4 times a second; the trailing redraw covers the end of AI playback.
+      this.store.tick(); this.store.playing(); this.frame();
+      untracked(() => this.scheduleThumbs());
+    });
+    effect(() => {
+      this.theme(); // the checkerboard colours come from the theme
       this.store.tick();
       const a = this.animFrame(), anim = a !== null && a < this.frames().length ? a : null; // undo may remove frames mid-play
       const onion = anim === null && this.onion() ? onionFrames(this.frames().length, this.frame()) : [];
@@ -83,13 +123,14 @@ export class App {
     effect(() => {
       // Pixel-art import preview: the result, scaled up on a checkerboard.
       const art = this.pixelArt(), el = this.pixelCanvas()?.nativeElement;
+      this.theme();
       if (!art || !el) return;
       const { width: w, height: h } = art, k = Math.max(1, Math.floor(320 / Math.max(w, h)));
       el.width = w * k; el.height = h * k;
       const ctx = el.getContext('2d')!;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const p = art.pixels[y * w + x];
-        ctx.fillStyle = p >= 0 ? art.colors[p] : (x + y) % 2 ? '#cfcfcf' : '#f4f4f4';
+        ctx.fillStyle = p >= 0 ? art.colors[p] : (x + y) % 2 ? cssVar('--check-b') : cssVar('--check-a');
         ctx.fillRect(x * k, y * k, k, k);
       }
     });
@@ -100,12 +141,13 @@ export class App {
     effect(() => {
       // Library tab preview: frame 0 of the selected link's sprite, scaled up on a checkerboard.
       const s = this.libSprite(), el = this.libCanvas()?.nativeElement;
+      this.theme();
       if (!s || typeof s === 'string' || !el) return;
       const k = Math.max(1, Math.floor(256 / Math.max(s.width, s.height)));
       el.width = s.width * k; el.height = s.height * k;
       const ctx = el.getContext('2d')!, off = new OffscreenCanvas(s.width, s.height);
       for (let y = 0; y < s.height; y++) for (let x = 0; x < s.width; x++) {
-        ctx.fillStyle = (x + y) % 2 ? '#cfcfcf' : '#f4f4f4';
+        ctx.fillStyle = (x + y) % 2 ? cssVar('--check-b') : cssVar('--check-a');
         ctx.fillRect(x * k, y * k, k, k);
       }
       off.getContext('2d')!.putImageData(new ImageData(render(s, 0) as Uint8ClampedArray<ArrayBuffer>, s.width, s.height), 0, 0);
@@ -134,8 +176,8 @@ export class App {
     const c = Math.max(4, z / 2);
     // One pattern fill, not a fillRect per square (a 4096 px canvas would need ~260k of them).
     const tile = new OffscreenCanvas(2 * c, 2 * c), t = tile.getContext('2d')!;
-    t.fillStyle = '#f4f4f4'; t.fillRect(0, 0, 2 * c, 2 * c);
-    t.fillStyle = '#cfcfcf'; t.fillRect(c, 0, c, c); t.fillRect(0, c, c, c);
+    t.fillStyle = cssVar('--check-a'); t.fillRect(0, 0, 2 * c, 2 * c);
+    t.fillStyle = cssVar('--check-b'); t.fillRect(c, 0, c, c); t.fillRect(0, c, c, c);
     ctx.fillStyle = ctx.createPattern(tile, 'repeat')!;
     ctx.fillRect(0, 0, w, h);
 
@@ -157,7 +199,7 @@ export class App {
     }
 
     if (z >= 6) {
-      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+      ctx.strokeStyle = cssVar('--grid');
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let x = 0; x <= w; x += z) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); }
@@ -185,7 +227,11 @@ export class App {
 
   down(e: PointerEvent): void {
     const s = this.store.sprite, layer = this.layer();
-    if (!s || !layer || e.button !== 0 || this.spaceHeld()) return; // Space + drag pans instead (panDown)
+    if (!s || !layer || e.button !== 0 || this.panMode()) return; // Space or the Pan tool: dragging pans instead (panDown)
+    if (e.pointerType === 'touch' && this.touches.size) return; // a second finger starts a pinch, not a stroke
+    this.tap = null;
+    if (e.pointerType === 'touch' && !e.altKey && ['zoom', 'picker', 'fill'].includes(this.tool())) { this.tap = { tool: this.tool(), p: this.cell(e) }; return; }
+    if (this.tool() === 'zoom') { this.zoomBy(e.altKey ? -1 : 1); return; }
     this.animFrame.set(null); // drawing stops playback, so you always draw on the frame you see
     const p = this.cell(e), frame = this.frame();
     const tool = this.tool();
@@ -198,7 +244,7 @@ export class App {
     if (tool === 'picker' || e.altKey) { this.colorIndex.set(pickVisible(s, frame, p.x, p.y)); return; } // Alt+click picks with any tool
     if (layer.locked) { this.store.error.set(`layer "${layer.name}" is locked`); return; }
     if (tool === 'fill') {
-      this.submit(`fill ${p.x},${p.y} #${this.colorIndex()}`, [{ type: 'fill', layerId: layer.id, frame, x: p.x, y: p.y, index: this.colorIndex() }]);
+      this.fillAt(p);
       return;
     }
     (e.target as Element).setPointerCapture(e.pointerId);
@@ -229,11 +275,33 @@ export class App {
     this.preview.set(this.strokePoints());
   }
 
-  up(): void { this.endDrag(true); }
+  up(): void {
+    const t = this.tap;
+    this.tap = null;
+    if (t) this.runTap(t.tool, t.p);
+    this.endDrag(true);
+  }
+
+  private fillAt(p: Point): void {
+    const layer = this.layer();
+    if (layer) this.submit(`fill ${p.x},${p.y} #${this.colorIndex()}`, [{ type: 'fill', layerId: layer.id, frame: this.frame(), x: p.x, y: p.y, index: this.colorIndex() }]);
+  }
+
+  /** The touch version of a click with Zoom, Picker or Fill: the same as in down(), run on release. */
+  private runTap(tool: Tool, p: Point): void {
+    const s = this.store.sprite, layer = this.layer();
+    if (!s || !layer) return;
+    if (tool === 'zoom') { this.zoomBy(1); return; }
+    this.animFrame.set(null);
+    if (tool === 'picker') { this.colorIndex.set(pickVisible(s, this.frame(), p.x, p.y)); return; }
+    if (layer.locked) { this.store.error.set(`layer "${layer.name}" is locked`); return; }
+    this.fillAt(p);
+  }
 
   /** Ends whatever drag is running; does nothing when none is, so the lostpointercapture after a pointerup is harmless.
    *  commit false (pointercancel) sends nothing but the unlock. Also called when the window loses focus. */
   endDrag(commit: boolean): void {
+    if (!commit) this.tap = null;
     const drag = this.dragRect();
     if (this.dragStart) {
       this.dragStart = null;
@@ -502,6 +570,7 @@ export class App {
 
   openTab(tab: 'editor' | 'library'): void {
     this.tab.set(tab);
+    this.drawer.set(false);
     if (tab === 'library') this.store.send({ type: 'library.list' }); // Claude may have changed it since
   }
 
@@ -596,33 +665,107 @@ export class App {
   }
 
   panDown(e: PointerEvent, stage: HTMLElement): void {
-    if (e.button !== 1 && !(e.button === 0 && this.spaceHeld())) return;
+    if (e.pointerType === 'touch') {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touches.size === 2) { // the first finger may have started a stroke: drop it, then pan and zoom the view
+        this.endDrag(false); // also drops a waiting tap
+        this.pan = null; this.panning.set(false);
+        this.gesture = this.measure();
+        return;
+      }
+    }
+    if (e.button !== 1 && !(e.button === 0 && this.panMode())) return;
     e.preventDefault(); // middle button would otherwise start the browser's autoscroll
     stage.setPointerCapture(e.pointerId);
     this.pan = { x: e.clientX, y: e.clientY, ox: this.panX(), oy: this.panY() };
     this.panning.set(true);
   }
   panMove(e: PointerEvent): void {
+    if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.gesture && this.touches.size === 2) {
+      const now = this.measure(), g = this.gesture, step = pinchStep(g.dist, now.dist);
+      this.panX.update((x) => x + now.x - g.x);
+      this.panY.update((y) => y + now.y - g.y);
+      if (step) this.zoomBy(step);
+      this.gesture = { dist: step ? now.dist : g.dist, x: now.x, y: now.y };
+      return;
+    }
     if (!this.pan) return;
     this.panX.set(this.pan.ox + e.clientX - this.pan.x);
     this.panY.set(this.pan.oy + e.clientY - this.pan.y);
   }
-  panUp(): void { this.pan = null; this.panning.set(false); }
+  panUp(e: PointerEvent): void {
+    this.touches.delete(e.pointerId);
+    if (this.touches.size < 2) this.gesture = null;
+    this.pan = null; this.panning.set(false);
+  }
+  /** Distance between the two fingers and the point halfway between them. */
+  private measure(): { dist: number; x: number; y: number } {
+    const [a, b] = [...this.touches.values()];
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  // ---- theme and thumbnails
+  toggleTheme(): void {
+    const c = nextChoice(this.themeChoice(), this.systemLight());
+    this.themeChoice.set(c);
+    storeChoice(storage(), c);
+  }
+
+  frameDuration(f: number): number { return this.store.sprite?.frames[f]?.duration ?? 100; }
+
+  private scheduleThumbs(): void {
+    const delay = thumbDelay(this.thumbAt, performance.now(), this.thumbTimer !== null);
+    if (delay === null) return;
+    if (!delay) this.drawThumbs();
+    else this.thumbTimer = setTimeout(() => { this.thumbTimer = null; this.drawThumbs(); }, delay);
+  }
+
+  private drawThumbs(): void {
+    const s = this.store.sprite;
+    this.thumbAt = performance.now();
+    if (!s) return;
+    const { w, h } = thumbSize(s.width, s.height);
+    const url = (sp: typeof s, frame: number): string => {
+      const full = document.createElement('canvas');
+      full.width = s.width; full.height = s.height;
+      full.getContext('2d')!.putImageData(new ImageData(render(sp, frame) as Uint8ClampedArray<ArrayBuffer>, s.width, s.height), 0, 0);
+      if (w === s.width && h === s.height) return full.toDataURL();
+      const small = document.createElement('canvas');
+      small.width = w; small.height = h;
+      const ctx = small.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(full, 0, 0, w, h);
+      return small.toDataURL();
+    };
+    const frame = Math.min(this.frameSel(), s.frames.length - 1);
+    this.thumbs.set({
+      layers: Object.fromEntries(s.layers.map((l) => [l.id, url({ ...s, layers: [{ ...l, visible: true }] }, frame)])),
+      frames: s.frames.map((_, i) => url(s, i)),
+    });
+  }
 
   @HostListener('window:keyup', ['$event'])
   keyUp(e: KeyboardEvent): void {
     if (e.key === ' ') this.spaceHeld.set(false);
     if (e.key === 'Shift' && this.shape) { this.shape.setShift(false); this.preview.set(this.shape.points()); }
   }
+  @HostListener('document:click', ['$event'])
+  outside(e: MouseEvent): void { if (!(e.target as Element).closest('.menu')) this.menu().nativeElement.open = false; }
   @HostListener('window:blur')
-  blur(): void { this.spaceHeld.set(false); this.endDrag(true); } // a keyup we never saw (switched windows)
+  blur(): void { this.spaceHeld.set(false); this.touches.clear(); this.gesture = null; this.tap = null; this.endDrag(true); } // a keyup we never saw (switched windows)
 
   @HostListener('window:keydown', ['$event'])
   key(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && !(e.target as Element).closest('dialog')) {
+      const menu = this.menu().nativeElement;
+      if (menu.open) { menu.open = false; menu.querySelector('summary')?.focus(); return; }
+      if (this.drawer()) { this.drawer.set(false); this.drawerBtn().nativeElement.focus(); return; }
+    }
     if (this.tab() === 'library' || (e.target as Element).closest('dialog, textarea, input:not([type=checkbox], [type=color])') || e.altKey) return;
     if (e.key === 'Shift' && this.shape) { this.shape.setShift(true); this.preview.set(this.shape.points()); return; }
     if (e.key === ' ') {
-      if ((e.target as Element).closest('button, select, input, textarea, [contenteditable]')) return; // keep Space for the focused control
+      if ((e.target as Element).closest('button, select, input, textarea, summary, [contenteditable]')) return; // keep Space for the focused control
       e.preventDefault(); // no page scroll
       if (!this.stroke && !this.dragStart && !this.shape) this.spaceHeld.set(true);
       return;
@@ -653,6 +796,16 @@ export class App {
     const t = this.tools.find((t) => t.key.toLowerCase() === k);
     if (t) this.tool.set(t.id);
   }
+}
+
+/** The value of a theme CSS variable (the canvas is painted by script, so it reads the colours from the stylesheet). */
+function cssVar(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+/** localStorage, or undefined where the browser blocks it (a sandboxed frame throws on access). */
+function storage(): Storage | undefined {
+  try { return localStorage; } catch { return undefined; }
 }
 
 function download(blob: Blob, name: string): void {

@@ -1,30 +1,45 @@
 <header>
   <strong>ahpixeleditor</strong>
-  <div class="tabs" role="tablist" aria-label="View">
+  <div class="tabs" [class.hide-xs]="tab() === 'editor'" role="tablist" aria-label="View">
     <button role="tab" [class.active]="tab() === 'editor'" [attr.aria-selected]="tab() === 'editor'" (click)="openTab('editor')">Editor</button>
-    <button role="tab" [class.active]="tab() === 'library'" [attr.aria-selected]="tab() === 'library'" (click)="openTab('library')">Library</button>
+    <button role="tab" [class.active]="tab() === 'library'" [attr.aria-selected]="tab() === 'library'" (click)="openTab('library')"><app-icon class="ic" name="book" /> Library</button>
   </div>
-  <span class="dim">{{ size() }}</span>
-  <span class="status" aria-live="polite" [class.on]="store.connected()">{{ store.connected() ? 'connected' : 'reconnecting…' }}</span>
-  <span class="spacer"></span>
-  <button (click)="zoomBy(-1)" [disabled]="!size()" title="Zoom out (-)" aria-label="Zoom out">−</button>
-  <button (click)="fit()" [disabled]="!size()" [attr.aria-pressed]="zoom() === null" title="Fit and centre (Ctrl+0)" [attr.aria-label]="'Fit and centre (zoom ' + zoomLevel() + '×)'">{{ zoomLevel() }}×{{ zoom() === null ? ' fit' : '' }}</button>
-  <button (click)="zoomBy(1)" [disabled]="!size()" title="Zoom in (+)" aria-label="Zoom in">+</button>
-  <button (click)="save()" [disabled]="!size() || store.playing()" title="Download the document as a .json file">Save</button>
-  <button (click)="exportAseprite()" [disabled]="!size() || store.playing()" title="Download a .aseprite file (opens in Aseprite and compatible tools)">Export .aseprite</button>
-  <button (click)="fileInput.click()" title="Open a .json file (replaces the sprite and clears history)">Open</button>
-  <button (click)="openPixelArt()" title="Recreate a pixel-art image (PNG, JPG, ...) as a new sprite, with a preview">Import pixel art…</button>
+  <span class="dim hide-narrow">{{ size() }}</span>
+  <span class="status dim hide-narrow" aria-live="polite" [class.on]="store.connected()">{{ store.connected() ? 'connected' : 'reconnecting…' }}</span>
+
+  <details #menu class="menu">
+    <summary>File <app-icon class="ic" name="chev" /></summary>
+    <div class="pop">
+      <button (click)="fileInput.click(); menu.open = false" title="Open a .json file (replaces the sprite and clears history)">Open… <kbd>.json</kbd></button>
+      <button (click)="save(); menu.open = false" [disabled]="!size() || store.playing()" title="Download the document as a .json file">Save <kbd>.json</kbd></button>
+      <hr>
+      <button (click)="openPixelArt(); menu.open = false" title="Recreate a pixel-art image (PNG, JPG, ...) as a new sprite, with a preview">Import pixel art…</button>
+      <button (click)="exportAseprite(); menu.open = false" [disabled]="!size() || store.playing()" title="Download a .aseprite file (opens in Aseprite and compatible tools)">Export .aseprite</button>
+      <button (click)="exportSheet(); menu.open = false" [disabled]="!size()" title="Download all frames side by side as a PNG">Export sheet (PNG)</button>
+    </div>
+  </details>
   <input #fileInput type="file" accept=".json,application/json" hidden (change)="open(fileInput)">
-  <button (click)="store.send({ type: 'undo' })" [disabled]="!store.history().length" title="Ctrl+Z">Undo</button>
-  <button (click)="store.send({ type: 'redo' })" [disabled]="!store.canRedo()" title="Ctrl+Y">Redo</button>
-  <button (click)="store.send({ type: 'revert.lastAi' })" [disabled]="!hasAi()" title="Undo only the AI's last pixels, keeping your edits">Revert last AI step</button>
-  <button (click)="store.skipAnimation()" [disabled]="!store.playing()">Skip animation</button>
-  <button (click)="clearSelection()" [disabled]="!store.selection()" title="Esc: let the AI draw anywhere again">Clear AI area</button>
-  <button (click)="openHelp()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+
+  <span class="spacer"></span>
+
+  @if (store.playing()) { <button (click)="store.skipAnimation()" title="Show the rest of the AI's drawing at once">Skip animation</button> }
+  <div class="group hide-xs">
+    <button class="ib" (click)="store.send({ type: 'undo' })" [disabled]="!store.history().length" title="Undo (Ctrl+Z)" aria-label="Undo"><app-icon class="ic" name="undo" /></button>
+    <button class="ib" (click)="store.send({ type: 'redo' })" [disabled]="!store.canRedo()" title="Redo (Ctrl+Y)" aria-label="Redo"><app-icon class="ic flip" name="undo" /></button>
+    <button class="ib" (click)="store.send({ type: 'revert.lastAi' })" [disabled]="!hasAi()" title="Revert last AI step: undo only the AI's last pixels, keeping your edits" aria-label="Revert last AI step"><app-icon class="ic" name="ai" /></button>
+  </div>
+  <div class="group hide-narrow">
+    <button class="ib" (click)="zoomBy(-1)" [disabled]="!size()" title="Zoom out (-)" aria-label="Zoom out"><app-icon class="ic" name="minus" /></button>
+    <button class="zoom-val" (click)="fit()" [disabled]="!size()" [attr.aria-pressed]="zoom() === null" title="Fit and centre (Ctrl+0)" [attr.aria-label]="'Fit and centre (zoom ' + zoomLevel() + '×)'">{{ zoomLevel() }}×{{ zoom() === null ? ' fit' : '' }}</button>
+    <button class="ib" (click)="zoomBy(1)" [disabled]="!size()" title="Zoom in (+)" aria-label="Zoom in"><app-icon class="ic" name="plus" /></button>
+  </div>
+  <button class="ib" (click)="toggleTheme()" [title]="themeTitle()" [attr.aria-label]="themeTitle()"><app-icon class="ic" name="theme" /></button>
+  <button class="ib hide-xs" (click)="openHelp()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><app-icon class="ic" name="help" /></button>
+  <button #drawerBtn class="ib drawer-btn" aria-controls="side-panel" [hidden]="tab() === 'library'" (click)="drawer.set(!drawer())" [attr.aria-expanded]="drawer()" title="Colours, layers, canvas, history" aria-label="Open the side panel"><app-icon class="ic" name="panel" /></button>
 </header>
 
 @if (store.error(); as err) {
-  <div class="error" role="alert">{{ err }} <button (click)="store.error.set(null)" aria-label="Dismiss">×</button></div>
+  <div class="error" role="alert">{{ err }} <button class="ib" (click)="store.error.set(null)" aria-label="Dismiss" title="Dismiss"><app-icon class="ic" name="close" /></button></div>
 }
 
 @if (tab() === 'library') {
@@ -60,7 +75,7 @@
           <input type="checkbox" [checked]="!e.disabled" (change)="enableLib(e.keyword, $any($event.target).checked)" [attr.aria-label]="'Use ' + e.keyword" title="Active: Claude can use it. Untick to disable.">
           <button class="layer-name" (click)="selectLib(e.keyword)" [attr.aria-pressed]="libSel() === e.keyword">{{ e.keyword }}</button>
           @if (e.sprite) { <span class="tag">sprite</span> } @if (e.image) { <span class="tag">image</span> }
-          <button class="small" (click)="deleteLib(e.keyword)" [attr.aria-label]="'Delete ' + e.keyword" title="Delete">×</button></li>
+          <button class="small" (click)="deleteLib(e.keyword)" [attr.aria-label]="'Delete ' + e.keyword" title="Delete"><app-icon class="ic" name="trash" /></button></li>
       } @empty { <li class="dim">{{ store.library() ? 'Nothing saved yet' : 'Loading…' }}</li> }
     </ul>
     <h2>Built-in ({{ libBuiltin().length }})</h2>
@@ -113,116 +128,159 @@
 </section>
 }
 
-<main [hidden]="tab() === 'library'">
+<div class="app" [hidden]="tab() === 'library'">
   <nav class="tools" aria-label="Tools">
-    @for (t of tools; track t.id) {
-      <button [class.active]="tool() === t.id" [attr.aria-pressed]="tool() === t.id" (click)="tool.set(t.id)" [title]="t.label + ' (' + t.key + ')'">{{ t.label }}</button>
+    @for (g of toolGroups; track $index) {
+      @if ($index) { <hr> }
+      @for (t of g; track t.id) {
+        <button [class.active]="tool() === t.id" [attr.aria-pressed]="tool() === t.id" (click)="tool.set(t.id)" [attr.aria-label]="t.label" [title]="t.label + ' (' + t.key + ')'"><app-icon class="ic x2" [name]="t.id" /></button>
+      }
     }
   </nav>
 
-  <section #stage class="stage" (wheel)="wheel($event)" [class.pan]="spaceHeld()" [class.panning]="panning()"
-    (pointerdown)="panDown($event, stage)" (pointermove)="panMove($event)" (pointerup)="panUp()" (pointercancel)="panUp()">
-    <canvas #canvas aria-label="Sprite canvas"
-      (pointerdown)="down($event)" (pointermove)="move($event)"
-      (pointerup)="up()" (pointercancel)="endDrag(false)" (lostpointercapture)="endDrag(true)"
-      [class.locked]="layer()?.locked" [style.transform]="'translate(calc(-50% + ' + panX() + 'px), calc(-50% + ' + panY() + 'px))'"></canvas>
-  </section>
-
-  <aside>
-    <h2>Tool options</h2>
-    <div class="row">
-      <label title="Brush size in pixels ([ and ])">Brush <input type="number" min="1" [max]="maxBrush" [value]="brush()" (change)="setBrush($any($event.target).value); $any($event.target).value = brush()" style="width: 4em"></label>
-      <label title="Rectangle and ellipse: filled or outline (F)"><input type="checkbox" [checked]="filled()" (change)="filled.set($any($event.target).checked)"> Filled</label>
+  <main class="center">
+    <div class="options" role="group" aria-label="Tool options">
+      <div class="curcolor">
+        <span class="big" [class.t]="colorIndex() === 0" [style.background]="colorIndex() === 0 ? null : palette()[colorIndex()]" title="Current colour" aria-hidden="true"></span>
+        <div class="meta"><b>Colour {{ colorIndex() }}</b><span class="dim">{{ colorIndex() === 0 ? 'transparent' : palette()[colorIndex()] }}</span></div>
+        @if (colorIndex() > 0) {
+          <input type="color" class="cpick" [value]="palette()[colorIndex()]" (change)="editColor(colorIndex(), $any($event.target).value)" aria-label="Edit the colour" title="Edit this colour">
+          <input #hex [value]="palette()[colorIndex()]" maxlength="7" aria-label="Hex colour" (change)="setHex(hex.value); hex.value = palette()[colorIndex()]">
+        }
+        <button class="ib" (click)="addColor()" [disabled]="colorIndex() === 0 || palette().length >= 256" [title]="colorIndex() === 0 ? 'Pick a colour first: slot 0 is transparent' : 'Add the current colour as a new palette slot'" aria-label="Add the current colour as a palette slot"><app-icon class="ic" name="plus" /></button>
+      </div>
+      <div class="opt" title="Brush size in pixels ([ and ])">
+        <label for="brush">Brush</label>
+        <button class="ib" (click)="setBrush('' + (brush() - 1))" [disabled]="brush() <= 1" title="Smaller ( [ )" aria-label="Smaller brush"><app-icon class="ic" name="minus" /></button>
+        <input id="brush" type="number" min="1" [max]="maxBrush" [value]="brush()" (change)="setBrush($any($event.target).value); $any($event.target).value = brush()" aria-label="Brush size">
+        <button class="ib" (click)="setBrush('' + (brush() + 1))" [disabled]="brush() >= maxBrush" title="Larger ( ] )" aria-label="Larger brush"><app-icon class="ic" name="plus" /></button>
+      </div>
+      <button (click)="filled.set(!filled())" [attr.aria-pressed]="filled()" title="Filled shapes (F). Rectangle and ellipse only"><app-icon class="ic" name="filled" /> Filled</button>
+      @if (store.selection()) { <button (click)="clearSelection()" title="Esc: let the AI draw anywhere again"><app-icon class="ic" name="select" /> Clear AI area</button> }
+      <span class="hint dim ellipsis">{{ hints[tool()] }}</span>
     </div>
 
-    <h2>Palette</h2>
-    <div class="palette">
-      @for (c of palette(); track $index) {
-        <button class="swatch" [class.active]="colorIndex() === $index" [class.transparent]="$index === 0"
-          [style.background]="$index === 0 ? null : c" (click)="colorIndex.set($index)"
-          [title]="$index === 0 ? '0: transparent' : $index + ': ' + c" [attr.aria-pressed]="colorIndex() === $index"
-          [attr.aria-label]="$index === 0 ? 'Colour 0, transparent' : 'Colour ' + $index + ', ' + c"></button>
-      }
-    </div>
-    <div class="row">
-      <span class="swatch current" [class.transparent]="colorIndex() === 0" [style.background]="colorIndex() === 0 ? null : palette()[colorIndex()]" style="display: inline-block; width: 40px; height: 40px" aria-hidden="true"></span>
-      <span>{{ colorIndex() }} <span class="dim">{{ colorIndex() === 0 ? 'transparent' : palette()[colorIndex()] }}</span></span>
-      <button class="small" (click)="addColor()" [disabled]="colorIndex() === 0 || palette().length >= 256" [title]="colorIndex() === 0 ? 'Pick a colour first: slot 0 is transparent' : 'Add the current colour as a new palette slot'" aria-label="Add the current colour as a palette slot">+</button>
-    </div>
-    @if (colorIndex() > 0) {
-      <label class="row">Slot {{ colorIndex() }}
-        <input type="color" [value]="palette()[colorIndex()]" (change)="editColor(colorIndex(), $any($event.target).value)">
-        <input #hex [value]="palette()[colorIndex()]" maxlength="7" aria-label="Hex colour" style="width: 6em" (change)="setHex(hex.value); hex.value = palette()[colorIndex()]">
-      </label>
-    } @else {
-      <p class="dim">Slot 0 is always transparent.</p>
-    }
+    <section #stage class="stage" aria-label="Canvas" (wheel)="wheel($event)" [class.pan]="panMode()" [class.panning]="panning()"
+      (pointerdown)="panDown($event, stage)" (pointermove)="panMove($event)" (pointerup)="panUp($event)" (pointercancel)="panUp($event)">
+      <canvas #canvas aria-label="Sprite canvas"
+        (pointerdown)="down($event)" (pointermove)="move($event)"
+        (pointerup)="up()" (pointercancel)="endDrag(false)" (lostpointercapture)="endDrag(true)"
+        [class.locked]="layer()?.locked" [style.transform]="'translate(calc(-50% + ' + panX() + 'px), calc(-50% + ' + panY() + 'px))'"></canvas>
+      <span class="badge">{{ size() }} · frame {{ frame() + 1 }} · layer {{ layer()?.name }}</span>
+    </section>
 
-    <h2>Canvas</h2>
-    <div class="row">
-      <select (change)="sizeChoice.set($any($event.target).value)" aria-label="Canvas size">
-        @for (p of sizePresets; track p) { <option [value]="p" [selected]="sizeValue() === '' + p">{{ p }}×{{ p }}</option> }
-        <option value="custom" [selected]="sizeValue() === 'custom'">Custom…</option>
-      </select>
-      <select (change)="anchor.set($any($event.target).value)" aria-label="Keep the art at">
-        @for (a of anchors; track a) { <option [value]="a" [selected]="anchor() === a">{{ a }}</option> }
-      </select>
+    <div class="timeline" role="group" aria-label="Timeline">
+      <button class="ib" (click)="togglePlay()" [attr.aria-pressed]="animFrame() !== null" [disabled]="frames().length < 2" [title]="animFrame() === null ? 'Play' : 'Stop'" [attr.aria-label]="animFrame() === null ? 'Play' : 'Stop'"><app-icon class="ic" [name]="animFrame() === null ? 'play' : 'stop'" /></button>
+      <div class="frames">
+        @for (f of frames(); track f) {
+          <button class="frame" [class.active]="(animFrame() ?? frame()) === f" [attr.aria-pressed]="(animFrame() ?? frame()) === f" (click)="frameSel.set(f)" [attr.aria-label]="'Frame ' + (f + 1)" [title]="'Frame ' + (f + 1) + ', ' + (frameDuration(f)) + ' ms'">
+            <span class="thumb">@if (thumbs().frames[f]; as u) { <img [src]="u" alt=""> }</span><span>{{ f + 1 }}</span>
+          </button>
+        }
+      </div>
+      <div class="opt hide-xs">
+        <button class="ib" (click)="addFrame()" title="Add frame" aria-label="Add frame"><app-icon class="ic" name="plus" /></button>
+        <button (click)="onion.set(!onion())" [attr.aria-pressed]="onion()" title="Onion skin: show the neighbouring frames faded"><app-icon class="ic" name="onion" /> Onion</button>
+        <label class="dim" for="ms">ms</label>
+        <input id="ms" type="number" min="1" max="65535" [value]="duration()" (change)="setDuration(frame(), $any($event.target).value)" [attr.aria-label]="'Frame ' + (frame() + 1) + ' duration in ms'">
+      </div>
     </div>
-    <div class="row">
-      @if (sizeValue() === 'custom') {
-        <input #cw type="number" min="1" max="256" [value]="dims().w" aria-label="Canvas width" style="width: 4.5em"> ×
-        <input #ch type="number" min="1" max="256" [value]="dims().h" aria-label="Canvas height" style="width: 4.5em">
-        <button class="small" (click)="resize(cw.value, ch.value)" [disabled]="!size()" title="Crop or extend every layer and frame; undoable">Resize</button>
-      } @else {
-        <button class="small" (click)="resize(sizeValue(), sizeValue())" [disabled]="!size() || sizeValue() === dims().w + '' && dims().w === dims().h" title="Crop or extend every layer and frame; undoable">Resize to {{ sizeValue() }}×{{ sizeValue() }}</button>
-      }
-    </div>
+  </main>
 
-    <h2>Layers <button class="small" (click)="addLayer()">+ Add</button></h2>
-    <ul class="list">
-      @for (l of layers(); track l.id) {
-        <li [class.active]="layer()?.id === l.id">
-          <button class="small" (click)="toggle(l.id, 'visible', !l.visible)" [attr.aria-pressed]="l.visible" [attr.aria-label]="'Visible: ' + l.name">{{ l.visible ? '👁' : '–' }}</button>
-          <button class="small" (click)="toggle(l.id, 'locked', !l.locked)" [attr.aria-pressed]="l.locked" [attr.aria-label]="'Locked: ' + l.name">{{ l.locked ? '🔒' : '🔓' }}</button>
-          @if (renaming() === l.id) {
-            <input class="layer-name" [value]="l.name" maxlength="200" aria-label="Layer name" #nameInput
-              (keydown.enter)="rename(l.id, nameInput.value)" (keydown.escape)="renaming.set(null); $event.stopPropagation()" (blur)="rename(l.id, nameInput.value)">
+  <aside #panel id="side-panel" class="panel" [class.open]="drawer()" aria-label="Side panel">
+    <section class="only-xs drawer-top">
+      <div class="row">
+        <button (click)="openTab('library')"><app-icon class="ic" name="book" /> Library</button>
+        <button class="ib" (click)="store.send({ type: 'undo' })" [disabled]="!store.history().length" title="Undo (Ctrl+Z)" aria-label="Undo"><app-icon class="ic" name="undo" /></button>
+        <button class="ib" (click)="store.send({ type: 'redo' })" [disabled]="!store.canRedo()" title="Redo (Ctrl+Y)" aria-label="Redo"><app-icon class="ic flip" name="undo" /></button>
+        <button class="ib" (click)="store.send({ type: 'revert.lastAi' })" [disabled]="!hasAi()" title="Revert last AI step" aria-label="Revert last AI step"><app-icon class="ic" name="ai" /></button>
+        <button class="ib" (click)="openHelp()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><app-icon class="ic" name="help" /></button>
+      </div>
+    </section>
+
+    <section>
+      <div class="head"><h2>Palette</h2><span class="dim">{{ palette().length }} colours</span></div>
+      <div class="palette">
+        @for (c of palette(); track $index) {
+          <button class="swatch" [class.active]="colorIndex() === $index" [class.t]="$index === 0"
+            [style.--c]="$index === 0 ? 'transparent' : c" (click)="colorIndex.set($index)"
+            [title]="$index === 0 ? '0: transparent' : $index + ': ' + c" [attr.aria-pressed]="colorIndex() === $index"
+            [attr.aria-label]="$index === 0 ? 'Colour 0, transparent' : 'Colour ' + $index + ', ' + c"></button>
+        }
+      </div>
+    </section>
+
+    <section>
+      <div class="head"><h2>Layers</h2><button class="ib" (click)="addLayer()" title="Add layer" aria-label="Add layer"><app-icon class="ic" name="plus" /></button></div>
+      <ul class="layers">
+        @for (l of layers(); track l.id) {
+          <li [class.active]="layer()?.id === l.id" [class.off]="!l.visible">
+            <button class="ib sm" (click)="toggle(l.id, 'visible', !l.visible)" [attr.aria-pressed]="l.visible" [attr.aria-label]="'Visible: ' + l.name" [title]="l.visible ? 'Hide layer' : 'Show layer'"><app-icon class="ic" name="eye" /></button>
+            <button class="ib sm lock-btn" (click)="toggle(l.id, 'locked', !l.locked)" [attr.aria-pressed]="l.locked" [attr.aria-label]="'Locked: ' + l.name" [title]="l.locked ? 'Unlock layer' : 'Lock layer'"><app-icon class="ic" name="lock" /></button>
+            <span class="thumb">@if (thumbs().layers[l.id]; as u) { <img [src]="u" alt=""> }</span>
+            @if (renaming() === l.id) {
+              <input class="layer-name" [value]="l.name" maxlength="200" aria-label="Layer name" #nameInput
+                (keydown.enter)="rename(l.id, nameInput.value)" (keydown.escape)="renaming.set(null); $event.stopPropagation()" (blur)="rename(l.id, nameInput.value)">
+            } @else {
+              <button class="layer-name" (click)="layerSel.set(l.id)" (dblclick)="renaming.set(l.id)" [attr.aria-pressed]="layer()?.id === l.id" [title]="l.name + ' (double-click to rename)'">{{ l.name }}</button>
+            }
+            <span class="acts">
+              @if (renaming() !== l.id) {
+                <button class="ib sm" (click)="renaming.set(l.id)" [attr.aria-label]="'Rename layer ' + l.name" title="Rename layer"><app-icon class="ic" name="pencil" /></button>
+              }
+              <button class="ib sm" (click)="moveLayer(l.id, 1)" [disabled]="$first" [attr.aria-label]="'Move layer ' + l.name + ' up'" title="Move up (undoable)"><app-icon class="ic flip-v" name="chev" /></button>
+              <button class="ib sm" (click)="moveLayer(l.id, -1)" [disabled]="$last" [attr.aria-label]="'Move layer ' + l.name + ' down'" title="Move down (undoable)"><app-icon class="ic" name="chev" /></button>
+            </span>
+            <button class="ib sm" (click)="removeLayer(l.id, l.name)" [disabled]="layers().length < 2 || l.locked" [attr.aria-label]="'Delete layer ' + l.name" title="Delete layer (undoable)"><app-icon class="ic" name="trash" /></button>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <details open>
+      <summary><app-icon class="ic" name="chev" /><h2>Canvas</h2></summary>
+      <div class="body">
+        <div class="row">
+          <select (change)="sizeChoice.set($any($event.target).value)" aria-label="Canvas size">
+            @for (p of sizePresets; track p) { <option [value]="p" [selected]="sizeValue() === '' + p">{{ p }}×{{ p }}</option> }
+            <option value="custom" [selected]="sizeValue() === 'custom'">Custom…</option>
+          </select>
+          <select (change)="anchor.set($any($event.target).value)" aria-label="Keep the art at">
+            @for (a of anchors; track a) { <option [value]="a" [selected]="anchor() === a">{{ a }}</option> }
+          </select>
+        </div>
+        <div class="row">
+          @if (sizeValue() === 'custom') {
+            <input #cw type="number" min="1" max="256" [value]="dims().w" aria-label="Canvas width"> ×
+            <input #ch type="number" min="1" max="256" [value]="dims().h" aria-label="Canvas height">
+            <button (click)="resize(cw.value, ch.value)" [disabled]="!size()" title="Crop or extend every layer and frame; undoable">Resize</button>
           } @else {
-            <button class="layer-name" (click)="layerSel.set(l.id)" (dblclick)="renaming.set(l.id)" [attr.aria-pressed]="layer()?.id === l.id" [title]="l.name + ' (double-click to rename)'">{{ l.name }}</button>
-            <button class="small" (click)="renaming.set(l.id)" [attr.aria-label]="'Rename layer ' + l.name" title="Rename layer">✎</button>
+            <button (click)="resize(sizeValue(), sizeValue())" [disabled]="!size() || sizeValue() === dims().w + '' && dims().w === dims().h" title="Crop or extend every layer and frame; undoable">Resize to {{ sizeValue() }}×{{ sizeValue() }}</button>
           }
-          <button class="small" (click)="moveLayer(l.id, 1)" [disabled]="$first" [attr.aria-label]="'Move layer ' + l.name + ' up'" title="Move up (undoable)">▲</button>
-          <button class="small" (click)="moveLayer(l.id, -1)" [disabled]="$last" [attr.aria-label]="'Move layer ' + l.name + ' down'" title="Move down (undoable)">▼</button>
-          <button class="small" (click)="removeLayer(l.id, l.name)" [disabled]="layers().length < 2 || l.locked" [attr.aria-label]="'Delete layer ' + l.name" title="Delete layer (undoable)">🗑</button>
-        </li>
-      }
-    </ul>
+        </div>
+        <div class="row only-xs">
+          <button class="ib" (click)="addFrame()" title="Add frame" aria-label="Add frame"><app-icon class="ic" name="plus" /></button>
+          <button (click)="onion.set(!onion())" [attr.aria-pressed]="onion()" title="Onion skin"><app-icon class="ic" name="onion" /> Onion</button>
+          <input type="number" min="1" max="65535" [value]="duration()" (change)="setDuration(frame(), $any($event.target).value)" [attr.aria-label]="'Frame ' + (frame() + 1) + ' duration in ms'"> ms
+        </div>
+      </div>
+    </details>
 
-    <h2>Frames <button class="small" (click)="addFrame()">+ Add</button></h2>
-    <div class="frames">
-      @for (f of frames(); track f) {
-        <button [class.active]="(animFrame() ?? frame()) === f" (click)="frameSel.set(f)">{{ f }}</button>
-      }
-    </div>
-    <div class="row">
-      <button class="small" (click)="togglePlay()" [attr.aria-pressed]="animFrame() !== null" [disabled]="frames().length < 2">{{ animFrame() === null ? '▶ Play' : '■ Stop' }}</button>
-      <label><input type="checkbox" [checked]="onion()" (change)="onion.set($any($event.target).checked)"> Onion skin</label>
-    </div>
-    <label class="row">Frame {{ frame() }} ms
-      <input type="number" min="1" max="65535" [value]="duration()" (change)="setDuration(frame(), $any($event.target).value)" style="width: 6em">
-    </label>
-    <button class="small" (click)="exportSheet()" title="Download all frames side by side as a PNG">Export sheet</button>
-
-    <h2>History</h2>
-    <ol class="list history">
-      @for (h of historyNewestFirst(); track h.id) {
-        <li><span class="tag" [class.ai]="h.author === 'ai'">{{ h.author === 'ai' ? 'AI' : 'You' }}</span> {{ h.label }}</li>
-      } @empty {
-        <li class="dim">Nothing yet</li>
-      }
-    </ol>
+    <details open>
+      <summary><app-icon class="ic" name="chev" /><h2>History</h2></summary>
+      <div class="body">
+        <ol class="history">
+          @for (h of historyNewestFirst(); track h.id) {
+            <li><span class="tag" [class.ai]="h.author === 'ai'">{{ h.author === 'ai' ? 'AI' : 'You' }}</span>{{ h.label }}</li>
+          } @empty {
+            <li class="dim">Nothing yet</li>
+          }
+        </ol>
+      </div>
+    </details>
   </aside>
-</main>
+</div>
+@if (drawer()) { <div class="scrim" (click)="drawer.set(false)"></div> }
 
 <dialog #pixelDlg class="dialog" aria-labelledby="pixelTitle" (close)="resetPixelArt()">
   <h2 id="pixelTitle">Import pixel art</h2>
