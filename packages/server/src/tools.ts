@@ -337,7 +337,7 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
   });
 
   server.registerTool('import_pixel_art', {
-    description: 'Recreate a pixel-art image (an upscaled PNG or JPEG, e.g. a sprite or an AI-made pixel-art picture) as a new sprite: finds the pixel grid, takes one colour per art pixel, makes a plain background (light, or one colour along most of the edge) transparent and builds a palette. Replaces the sprite and clears history, like create_sprite (cannot be undone). The size comes from the image (at most 256x256). If no pixel grid is found (the image was resized smoothly, or is not pixel art), it is scaled to fit 256 px and the result is approximate. Check the result with render_preview; for a closer result or a particular style, follow the pixel_art_from_image prompt.',
+    description: 'Recreate a pixel-art image (an upscaled PNG or JPEG, e.g. a sprite or an AI-made pixel-art picture, including the uneven grids from image models such as Gemini or ChatGPT) as a new sprite: finds the pixel grid, takes one colour per art pixel, makes a plain background (light, or one colour along most of the edge) transparent and builds a palette. Replaces the sprite and clears history, like create_sprite (cannot be undone). The size comes from the image (at most 256x256). If no pixel grid is found (the image was resized smoothly, or is not pixel art), it is scaled to fit 256 px and the result is approximate. Check the result with render_preview; for a closer result or a particular style, follow the pixel_art_from_image prompt.',
     inputSchema: {
       path: z.string().describe('a .png or .jpg file'),
       maxColors: int.min(2).max(247).optional().describe('palette colours before small accents get their own (default 40)'),
@@ -362,7 +362,7 @@ export function createMcpServer(session: Session, editorDir?: string, keywords =
       : art.fittedBecause === 'too big' ? ' (the art at its own grid is bigger than 256 px, so it was scaled to fit; the result is approximate)'
       : ' (no pixel grid found, so scaled to fit 256 px; the result is approximate)';
     const c = art.cleaned, cleaned = c ? `; cleanup: ${c.halo} halo and ${c.lone} lone pixels cleared, ${c.stray} odd pixels recoloured` : '';
-    return text(`ok: grid ${art.grid.size} px per art pixel${how} -> ${art.width}x${art.height} sprite with ${art.colors.length} colours (plus transparent)${cleaned}${art.how === 'fitted' ? '.' + tip : ''}`);
+    return text(`ok: ${art.grid.cuts ? 'uneven grid, about' : 'grid'} ${art.grid.size} px per art pixel${how} -> ${art.width}x${art.height} sprite with ${art.colors.length} colours (plus transparent)${cleaned}${art.how === 'fitted' ? '.' + tip : ''}`);
   });
 
   const jsonPath = z.string().regex(/\.json$/i, 'path must end in .json');

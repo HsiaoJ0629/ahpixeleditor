@@ -59,15 +59,23 @@ const HAND_DRAWING = `Drawing by hand:
   outlines and mirrors for you), mirror for symmetric subjects including front-view characters, and details for
   eyes and small marks. Then fix by hand with draw_pixels or draw_pixel_map. Use a throwaway script only for
   what regions cannot express.
+- Silhouette first: the shape alone must say what it is. Vary repeated parts (hair locks, spikes, leaves) in size
+  and spacing; no stamped copies.
 - Mirror whatever is symmetric: a front-view character's head, face, eyes and body, items, icons. Draw the
-  lit half and mirror it in code (draw_regions has a mirror option; hand-typed rows drift), then add what
-  differs between the sides (hair parting, a held item, a turned pose) and keep the light coming from one side.
-- Each material gets a ramp of 3-5 shades, hue-shifted (shadows cooler, highlights warmer). Its own darkest shade
-  is the outline, unless the style asks for a dark outline. Effects, ground and sky get no outline. Shiny materials
-  (metal, glass, gems) get a specular highlight on the lit side. Draw curves as even pixel steps.
-- Shade each part by its form, not with one even gradient across it (that gives diagonal bands). No large flat fills.
-- Main parts (limbs, handles, blades) are at least 3 px thick; thinner ones turn into outline only. 1 px details
-  (a strap, a straw, a nose dot) are fine.
+  lit half and mirror it in code (draw_regions has a mirror option; hand-typed rows drift), then break the
+  symmetry with what differs between the sides (hair parting, a held item, a turned pose); light from one side.
+- Each material gets a ramp of 3-5 shades; every pixel takes one of them (never mix a colour between two shades).
+  Hue-shift it: darks cooler, lights warmer, most saturated in the middle. Every material's darkest shade sits
+  near one shared cool near-black (not #000000), so the darks tie the materials together. No pure black-and-white,
+  console or rainbow palettes unless the brief or image asks for them.
+- A material's own darkest shade is its outline, unless the style asks for a dark outline. Effects, ground and
+  sky get no outline. Shiny materials (metal, glass, gems) get a specular highlight on the lit side.
+- Shade by form: not one even gradient across a part (diagonal bands), not a pillow (each shape dark at the rim and
+  light in the middle), and no tone bands that trace the outline. Break up big areas with a few clusters one shade
+  lighter or darker, not scattered noise; no large flat fills. Dither only where two shades meet, never a surface.
+- Draw marks as groups and runs of 2-3 px (a crack steps down in 2 px runs, not a one-pixel diagonal); a 1 px
+  line only when continuous (a strap, a straw); single pixels only for points of light (eye glints, stars) and a
+  nose dot. Curves are even pixel steps. Main parts (limbs, handles, blades) are at least 3 px thick.
 - render_preview after each big step. Before the final render_preview run check_sprite (with mirror for symmetric
   subjects) and fix what it reports that is not deliberate. This counts toward the one or two fix passes, then
   stop: more redraws are not better.`;
@@ -96,7 +104,7 @@ Style: ${style?.trim() || 'match the image as closely as possible (same size and
 ${KEYWORDS_STEP}
 
 1. Look at the image first. Then try import_pixel_art on it once:
-   - if the result is exact (it reports a detected grid) and fits the style, check render_preview and stop;
+   - if the result is exact (it reports a grid, even or uneven) and fits the style, check render_preview and stop;
    - if it is "approximate" (an illustration or photo) and the style does not ask for a different size or
      look, the import is usually the best base: it keeps far more detail than drawing by hand. Clean it up
      instead of redrawing: import it again with cleanup true (it clears a light grey halo on the outer edge

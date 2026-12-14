@@ -24,8 +24,8 @@ contains none of its code.
 - Export an `.aseprite` file (layers, frames, palette) with **Export .aseprite** or the `export_aseprite` tool.
 - Rename (double-click the name, or ✎) and delete (🗑) layers, both undoable; or `rename_layer` / `delete_layer`.
 - **Import pixel art…** recreates a pixel-art image (PNG, JPG, or anything your browser opens) as a new
-  sprite, with a preview: it finds the pixel grid (fractional scales such as 5.12× too), takes one
-  colour per art pixel, clears a plain background and builds the palette. When the grid is found the
+  sprite, with a preview: it finds the pixel grid (fractional scales such as 5.12× too, and the uneven
+  grids of image-model pictures from Gemini or ChatGPT), takes one colour per art pixel, clears a plain background and builds the palette. When the grid is found the
   result is exact; for smoothly resized images, photos or art bigger than 256 px it scales to fit and
   says the result is approximate. Claude has the same as `import_pixel_art` (PNG or JPEG).
 - When the import is not good enough, the `pixel_art_from_image` prompt has Claude recreate the image

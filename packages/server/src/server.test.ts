@@ -376,6 +376,19 @@ describe('MCP tools', () => {
     expect(session.sprite.width).toBe(8); // failed imports changed nothing
   });
 
+  test('import_pixel_art reports an uneven grid', async () => {
+    const { call } = await connect();
+    const dir = await mkdtemp(join(tmpdir(), 'ahpe-pix-'));
+    const w = [6, 9, 7, 8, 9, 6, 6, 9, 8, 7, 9, 9, 6, 7, 8, 6];
+    const edges = w.reduce<number[]>((a, v) => [...a, a[a.length - 1] + v], [0]);
+    const cell = (p: number) => edges.findIndex((e, i) => p < edges[i + 1] && p >= e);
+    const size = edges[16];
+    const png = new PNG({ width: size, height: size });
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) png.data.set((cell(x) + cell(y)) % 2 ? [20, 40, 220, 255] : [220, 30, 40, 255], (y * size + x) * 4);
+    await writeFile(join(dir, 'uneven.png'), PNG.sync.write(png));
+    expect((await call('import_pixel_art', { path: join(dir, 'uneven.png') })).text).toMatch(/uneven grid.*16x16 sprite with 2 colours/);
+  });
+
   test('import_pixel_art with cleanup clears a grey halo and reports the counts', async () => {
     const { session, call } = await connect();
     const dir = await mkdtemp(join(tmpdir(), 'ahpe-pix-'));
@@ -938,7 +951,9 @@ describe('keyword library', () => {
       expect(t).toMatch(/at least 3 px thick/);
       expect(t).toContain('draw_regions');
       expect(t).toContain('check_sprite');
+      for (const re of [/Silhouette first/, /break the\s+symmetry/, /one shared cool near-black/, /not a pillow/, /steps down in 2 px runs/, /Dither only where two shades meet/]) expect(t).toMatch(re);
     }
+    expect(await get('pixel_art_from_image', { image: 'C:/a.png' })).toContain('it reports a grid, even or uneven');
     expect(idea).toMatch(/hand-drawn pixels will look simpler than Gemini or OpenAI images/);
     const kw = JSON.parse(await readFile(fileURLToPath(new URL('../library/keywords.json', import.meta.url)), 'utf8')) as { links: { keyword: string; description: string }[] };
     for (const k of ['chibi (kit)', 'normal (kit)']) {

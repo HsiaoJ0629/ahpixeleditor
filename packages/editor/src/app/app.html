@@ -230,7 +230,7 @@
     @if (pixelError(); as err) { <p class="error-text" role="alert">{{ err }}</p><p class="warn-text">{{ promptTip }}</p> }
     @else if (pixelArt(); as art) {
       <canvas #pixelPreview aria-label="Preview of the imported sprite"></canvas>
-      <p class="dim">Scale {{ art.grid.size }}× → sprite {{ art.width }}×{{ art.height }}, {{ art.colors.length }} colours</p>
+      <p class="dim">Scale {{ art.grid.cuts ? 'about ' : '' }}{{ art.grid.size }}×{{ art.grid.cuts ? ' (uneven grid)' : '' }} → sprite {{ art.width }}×{{ art.height }}, {{ art.colors.length }} colours</p>
       @if (art.how === 'fitted') {
         <p class="warn-text">{{ art.fittedBecause === 'too big' ? 'The art is bigger than 256 px (the editor\'s limit), so it was scaled to fit.' : 'No exact pixel grid found (the image was probably resized, or is not pixel art), so it was scaled to fit 256 px.' }} The result is approximate; if you know the scale, enter it above.</p>
         <p class="warn-text">{{ promptTip }}</p>
