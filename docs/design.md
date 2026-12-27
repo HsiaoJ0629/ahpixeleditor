@@ -711,7 +711,9 @@ Drawing by hand:
 - `ng build` writes `dist/index.html` directly (no `browser/` subfolder), which the server serves.
 - Playback: `tx.applied` goes into a queue. AI drawing commands are revealed pixel by pixel from
   `resolvePixels` (exactly what `executeCmd` writes) at ~10 ms/pixel, at least one pixel per
-  animation frame, and the rest at once after 1.5 s per transaction. User and non-drawing commands
+  animation frame, and the rest at once after 1.5 s per transaction. With more than 8 transactions
+  waiting (a big drawing, or a hidden tab, where animation frames stop) they are drawn at once until
+  8 are left, so the editor never lags minutes behind the server. User and non-drawing commands
   apply at once. A state replacement (snapshot/undo/redo) cancels playback; its state already
   contains everything queued. If replaying a command throws, the editor drops the connection to
   resync.

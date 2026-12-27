@@ -46,6 +46,7 @@ export function libPasteCmds(target: Sprite, src: Sprite, description: string, f
 
 export const PIXEL_MS = 10;   // playback speed of AI strokes
 export const TX_CAP_MS = 1500; // decision 4: each AI transaction plays at most this long
+export const BACKLOG_MAX = 8;   // with more transactions than this waiting, draw at once to catch up
 
 /** How many of n pixels to show after dtMs more of playback; everything once the cap is hit. */
 export function revealUpTo(n: number, shown: number, dtMs: number, txElapsedMs: number): number {

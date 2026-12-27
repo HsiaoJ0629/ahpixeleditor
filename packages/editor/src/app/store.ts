@@ -4,7 +4,7 @@ import {
   executeCmd, getCel, isDrawCmd, resolvePixels, spriteFromJson,
   type ClientMsg, type Cmd, type LibraryEntry, type Rect, type ServerMsg, type Sprite, type State, type Transaction, type TxSummary,
 } from '@ahpixeleditor/core';
-import { revealUpTo } from './logic';
+import { BACKLOG_MAX, revealUpTo } from './logic';
 
 const nextFrame = () => new Promise<number>((r) => requestAnimationFrame(r));
 
@@ -150,12 +150,13 @@ export class Store {
     if (this.playing()) return;
     this.playing.set(true);
     const gen = this.gen;
+    const fast = () => this.skip || this.queue.length > BACKLOG_MAX;
     while (this.queue.length && gen === this.gen) {
       const tx = this.queue.shift()!;
       const start = performance.now();
       for (const cmd of tx.cmds) {
         const sprite = this.sprite!;
-        if (tx.author === 'ai' && isDrawCmd(cmd) && !this.skip) {
+        if (tx.author === 'ai' && isDrawCmd(cmd) && !fast()) {
           // resolvePixels is exactly what executeCmd writes, so writing them one by one gives the same result.
           const pts = resolvePixels(sprite, cmd);
           const { pixels, width } = getCel(sprite, cmd.layerId, cmd.frame).image;
@@ -163,7 +164,7 @@ export class Store {
           while (shown < pts.length) {
             const now = await nextFrame();
             if (gen !== this.gen) return;
-            const next = this.skip ? pts.length : revealUpTo(pts.length, shown, now - last, now - start);
+            const next = fast() ? pts.length : revealUpTo(pts.length, shown, now - last, now - start);
             for (; shown < next; shown++) pixels[pts[shown].y * width + pts[shown].x] = pts[shown].index;
             last = now;
             this.tick.update((n) => n + 1);

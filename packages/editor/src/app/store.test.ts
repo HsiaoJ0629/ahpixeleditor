@@ -1,5 +1,6 @@
 import { createSprite, getCel, History, stateOf, type ServerMsg, type Transaction } from '@ahpixeleditor/core';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { BACKLOG_MAX } from './logic';
 import { Store } from './store';
 
 class FakeWs {
@@ -64,6 +65,17 @@ test('skip draws everything queued at once', async () => {
   await vi.advanceTimersByTimeAsync(20);
   expect(applied).toEqual([1]);
   expect(px(7, 7)).toBe(3);
+});
+
+test('a long backlog is drawn at once, except the last few transactions', async () => {
+  const { store, ws, applied, px } = setup();
+  for (let i = 1; i <= 100; i++) ws.recv({ type: 'tx.applied', version: i + 1, tx: rect(i, 1 + (i % 5)) });
+  await vi.advanceTimersByTimeAsync(20);
+  expect(applied.length).toBe(100 - BACKLOG_MAX - 1); // one is playing, BACKLOG_MAX wait
+  await vi.advanceTimersByTimeAsync(BACKLOG_MAX * 1600);
+  expect(applied).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
+  expect(px(7, 7)).toBe(1); // the last transaction's colour
+  expect(store.playing()).toBe(false);
 });
 
 test('a new state during playback cancels it and replaces the sprite', async () => {
